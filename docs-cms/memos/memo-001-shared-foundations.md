@@ -15,8 +15,8 @@ Keep the current stack where it meets the contract. Evaluate a new package only 
 Do not add all shortlisted crates, upgrade to every latest release, or create a general shared framework from this survey.
 This memo responds to the project owner's shared-needs and reuse requests on 2026-11-17.
 
-The [project map](../PROJECTS.md) defines P1–P5. The [repository map](../../docs/REPOSITORY.md) identifies existing packages.
-The [integration audit](../../docs/INTEGRATION_STACK.md) retains its implementation decisions; this memo expands the survey across lanes.
+The [project map](../PROJECTS.md) defines P1–P5. The [repository map](../../docs/repository-guide.md) identifies existing packages.
+The [integration audit](../../docs/integration-stack.md) retains its implementation decisions; this memo expands the survey across lanes.
 No dependencies or runtime behavior change in this research slice.
 
 # Security follow-up, 2026-11-17
@@ -257,3 +257,5 @@ Packages absent from this table received registry release checks only.
 | apalis | [apalis-dev/apalis](https://github.com/apalis-dev/apalis) | 2026-11-14 |
 | petgraph | [petgraph/petgraph](https://github.com/petgraph/petgraph) | 2026-11-15 |
 | async-nats | [nats-io/nats.rs](https://github.com/nats-io/nats.rs) | 2026-11-17 |
+
+[Shared platform research spike](memo-004-shared-platform-spike.md) adds adoption order, source findings, and current dependency blockers to this survey.
