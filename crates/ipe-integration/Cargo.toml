@@ -22,7 +22,7 @@ sha2 = "0.10"
 wasmi = { version = "2.0.1", default-features = false, features = ["stable", "std", "validate", "portable-dispatch"] }
 rquickjs = { version = "0.14.0", default-features = false, features = ["std"] }
 oxc_allocator = "0.152.0"
-oxc_codegen = "0.152.0"
+oxc_codegen = "0.161.0"
 oxc_parser = "0.152.0"
 oxc_semantic = "0.152.0"
 oxc_span = "0.152.0"
