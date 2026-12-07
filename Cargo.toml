@@ -45,7 +45,7 @@ tower-http = { version = "0.7", features = ["cors", "trace"] }
 hyper = "1.0"
 
 # Storage
-rocksdb = { version = "0.25", default-features = false, features = ["snappy"] }
+rocksdb = { version = "0.22", default-features = false, features = ["snappy"] }
 
 # Metrics
 prometheus = "0.14"
