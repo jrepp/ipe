@@ -21,7 +21,14 @@ const INPUT_LIMIT: usize = 128 * 1024;
 const OUTPUT_LIMIT: usize = 64 * 1024;
 const HEAP_LIMIT: usize = 16 * 1024 * 1024;
 const STACK_LIMIT: usize = 1024 * 1024;
+/// Production bound on one guest step. Shipping builds never relax this.
 const STEP_DEADLINE: Duration = Duration::from_millis(100);
+/// Unit-test deadline for content and host fixtures. Instrumented CI runners
+/// (for example macOS ThreadSanitizer) can exceed the production guest deadline
+/// on healthy steps, so test builds relax it. Deadline enforcement coverage
+/// stays in the dedicated script tests, which pin STEP_DEADLINE explicitly.
+#[cfg(test)]
+const CONTENT_STEP_DEADLINE: Duration = Duration::from_secs(2);
 const CONCURRENT_STEPS: usize = 1;
 const SDK_SOURCE: &str = include_str!("../sdk/index.js");
 pub(crate) const SDK_VERSION: &str = "0.7.0";
@@ -31,6 +38,7 @@ pub(crate) struct ScriptAdapter {
     source: Arc<str>,
     permits: Arc<Semaphore>,
     pub(crate) digest: String,
+    step_deadline: Duration,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,6 +104,21 @@ impl ScriptAdapter {
     }
 
     pub(crate) fn from_source(source: &str, is_ts: bool) -> Result<Self, &'static str> {
+        // Shipping builds keep the 100 ms bound. Unit tests relax it so content
+        // and host fixtures are not bound by instrumented-runner speed; see
+        // CONTENT_STEP_DEADLINE. The deadline-enforcement test pins STEP_DEADLINE.
+        #[cfg(test)]
+        let deadline = CONTENT_STEP_DEADLINE;
+        #[cfg(not(test))]
+        let deadline = STEP_DEADLINE;
+        Self::from_source_with_deadline(source, is_ts, deadline)
+    }
+
+    fn from_source_with_deadline(
+        source: &str,
+        is_ts: bool,
+        step_deadline: Duration,
+    ) -> Result<Self, &'static str> {
         if source.len() > SOURCE_LIMIT || source.is_empty() {
             return Err("script_invalid");
         }
@@ -114,9 +137,10 @@ impl ScriptAdapter {
             source: Arc::from(js),
             permits: Arc::new(Semaphore::new(CONCURRENT_STEPS)),
             digest: format!("sha256:{:x}", hasher.finalize()),
+            step_deadline,
         };
         // Reject malformed source and a missing entry point at operator startup.
-        validate_source(&adapter.source)?;
+        validate_source(&adapter.source, step_deadline)?;
         Ok(adapter)
     }
 
@@ -134,10 +158,11 @@ impl ScriptAdapter {
         }
         let permit = self.permits.clone().try_acquire_owned().map_err(|_| "script_busy")?;
         let source = self.source.clone();
+        let step_deadline = self.step_deadline;
         // The permit lives inside the worker, including when its caller is cancelled.
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let wire = run_step(&source, &context, &responses, &state)?;
+            let wire = run_step(&source, &context, &responses, &state, step_deadline)?;
             validate_result(wire)
         })
         .await
@@ -182,8 +207,8 @@ fn runtime(deadline: Instant) -> Result<Runtime, &'static str> {
     Ok(runtime)
 }
 
-fn validate_source(source: &str) -> Result<(), &'static str> {
-    let deadline = Instant::now() + STEP_DEADLINE;
+fn validate_source(source: &str, step_deadline: Duration) -> Result<(), &'static str> {
+    let deadline = Instant::now() + step_deadline;
     let runtime = runtime(deadline)?;
     let ctx = Context::full(&runtime).map_err(|_| "script_invalid")?;
     let result = ctx.with(|ctx| {
@@ -208,8 +233,9 @@ fn run_step(
     context: &str,
     responses: &str,
     state: &str,
+    step_deadline: Duration,
 ) -> Result<String, &'static str> {
-    let deadline = Instant::now() + STEP_DEADLINE;
+    let deadline = Instant::now() + step_deadline;
     let runtime = runtime(deadline).map_err(|_| "script_failed")?;
     let ctx = Context::full(&runtime).map_err(|_| "script_failed")?;
     let result = ctx.with(|ctx| {
@@ -405,8 +431,14 @@ mod tests {
 
     #[tokio::test]
     async fn infinite_loop_is_interrupted() {
-        let adapter =
-            ScriptAdapter::from_source("function step() { while(true) {} }", false).unwrap();
+        // Pin the production deadline: this test verifies a runaway step is
+        // interrupted promptly, so it must not use the relaxed test deadline.
+        let adapter = ScriptAdapter::from_source_with_deadline(
+            "function step() { while(true) {} }",
+            false,
+            STEP_DEADLINE,
+        )
+        .unwrap();
         let started = Instant::now();
         assert!(adapter.step(json!(null), json!(null), json!(null)).await.is_err());
         assert!(started.elapsed() < Duration::from_secs(2));
@@ -452,7 +484,15 @@ mod tests {
     #[test]
     fn startup_rejects_invalid_and_unbounded_top_level_code() {
         assert!(ScriptAdapter::from_source("function step( {", false).is_err());
-        assert!(ScriptAdapter::from_source("while(true) {} function step() {}", false).is_err());
+        // The unbounded top-level loop is rejected through the production
+        // deadline interrupt, so pin STEP_DEADLINE rather than the relaxed
+        // test deadline that from_source applies under cfg(test).
+        assert!(ScriptAdapter::from_source_with_deadline(
+            "while(true) {} function step() {}",
+            false,
+            STEP_DEADLINE
+        )
+        .is_err());
         assert!(ScriptAdapter::from_source("const x = 1", false).is_err());
     }
 
@@ -469,8 +509,15 @@ mod tests {
 
     #[tokio::test]
     async fn cancelled_caller_does_not_release_busy_worker_slot() {
-        let adapter =
-            ScriptAdapter::from_source("function step() { while(true) {} }", false).unwrap();
+        // Pin the production deadline: this test verifies the guest deadline
+        // interrupts a runaway step, so it must not use the relaxed test deadline
+        // that from_source applies under cfg(test).
+        let adapter = ScriptAdapter::from_source_with_deadline(
+            "function step() { while(true) {} }",
+            false,
+            STEP_DEADLINE,
+        )
+        .unwrap();
         let running = adapter.clone();
         let task =
             tokio::spawn(async move { running.step(json!(null), json!(null), json!(null)).await });
