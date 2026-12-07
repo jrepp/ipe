@@ -22,6 +22,12 @@ const OUTPUT_LIMIT: usize = 64 * 1024;
 const HEAP_LIMIT: usize = 16 * 1024 * 1024;
 const STACK_LIMIT: usize = 1024 * 1024;
 const STEP_DEADLINE: Duration = Duration::from_millis(100);
+/// Content fixtures verify graph shape, not throughput. Instrumented CI
+/// runners (for example macOS ThreadSanitizer) can exceed the production
+/// guest deadline on healthy steps. Deadline enforcement coverage stays in
+/// the dedicated script tests, which keep the production deadline.
+#[cfg(test)]
+const CONTENT_STEP_DEADLINE: Duration = Duration::from_secs(2);
 const CONCURRENT_STEPS: usize = 1;
 const SDK_SOURCE: &str = include_str!("../sdk/index.js");
 pub(crate) const SDK_VERSION: &str = "0.7.0";
@@ -31,6 +37,7 @@ pub(crate) struct ScriptAdapter {
     source: Arc<str>,
     permits: Arc<Semaphore>,
     pub(crate) digest: String,
+    step_deadline: Duration,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,6 +103,21 @@ impl ScriptAdapter {
     }
 
     pub(crate) fn from_source(source: &str, is_ts: bool) -> Result<Self, &'static str> {
+        Self::from_source_with_deadline(source, is_ts, STEP_DEADLINE)
+    }
+
+    /// Test-only constructor for content fixtures that must not depend on
+    /// runner speed under instrumentation. See CONTENT_STEP_DEADLINE.
+    #[cfg(test)]
+    pub(crate) fn from_source_for_content(source: &str, is_ts: bool) -> Result<Self, &'static str> {
+        Self::from_source_with_deadline(source, is_ts, CONTENT_STEP_DEADLINE)
+    }
+
+    fn from_source_with_deadline(
+        source: &str,
+        is_ts: bool,
+        step_deadline: Duration,
+    ) -> Result<Self, &'static str> {
         if source.len() > SOURCE_LIMIT || source.is_empty() {
             return Err("script_invalid");
         }
@@ -114,9 +136,10 @@ impl ScriptAdapter {
             source: Arc::from(js),
             permits: Arc::new(Semaphore::new(CONCURRENT_STEPS)),
             digest: format!("sha256:{:x}", hasher.finalize()),
+            step_deadline,
         };
         // Reject malformed source and a missing entry point at operator startup.
-        validate_source(&adapter.source)?;
+        validate_source(&adapter.source, step_deadline)?;
         Ok(adapter)
     }
 
@@ -134,10 +157,11 @@ impl ScriptAdapter {
         }
         let permit = self.permits.clone().try_acquire_owned().map_err(|_| "script_busy")?;
         let source = self.source.clone();
+        let step_deadline = self.step_deadline;
         // The permit lives inside the worker, including when its caller is cancelled.
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let wire = run_step(&source, &context, &responses, &state)?;
+            let wire = run_step(&source, &context, &responses, &state, step_deadline)?;
             validate_result(wire)
         })
         .await
@@ -182,8 +206,8 @@ fn runtime(deadline: Instant) -> Result<Runtime, &'static str> {
     Ok(runtime)
 }
 
-fn validate_source(source: &str) -> Result<(), &'static str> {
-    let deadline = Instant::now() + STEP_DEADLINE;
+fn validate_source(source: &str, step_deadline: Duration) -> Result<(), &'static str> {
+    let deadline = Instant::now() + step_deadline;
     let runtime = runtime(deadline)?;
     let ctx = Context::full(&runtime).map_err(|_| "script_invalid")?;
     let result = ctx.with(|ctx| {
@@ -208,8 +232,9 @@ fn run_step(
     context: &str,
     responses: &str,
     state: &str,
+    step_deadline: Duration,
 ) -> Result<String, &'static str> {
-    let deadline = Instant::now() + STEP_DEADLINE;
+    let deadline = Instant::now() + step_deadline;
     let runtime = runtime(deadline).map_err(|_| "script_failed")?;
     let ctx = Context::full(&runtime).map_err(|_| "script_failed")?;
     let result = ctx.with(|ctx| {

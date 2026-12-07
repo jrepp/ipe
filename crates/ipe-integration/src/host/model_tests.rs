@@ -4,11 +4,12 @@ use model::{Entity, Model};
 
 pub(super) async fn capture(revision: &str) -> Vec<Model> {
     // These tests verify graph content, not throughput. Instrumented CI runners
-    // can exhaust the unchanged guest deadline when all three fixtures compete.
-    // Keep concurrency and deadline coverage in the dedicated host/script tests.
+    // can exhaust the production guest deadline when all three fixtures compete.
+    // Keep concurrency and deadline coverage in the dedicated host/script tests;
+    // this fixture uses the test-only content deadline for the same reason.
     static CAPTURE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _capture = CAPTURE.lock().await;
-    let adapter = ScriptAdapter::from_source(
+    let adapter = ScriptAdapter::from_source_for_content(
         include_str!("../../../../testing/integration/hosted/github-actions.js"),
         false,
     )
