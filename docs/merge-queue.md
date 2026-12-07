@@ -73,7 +73,7 @@ Use a current open PR if that example has closed. Do not pass credentials as com
 GitHub's allow_auto_merge setting is not the switch for this Mergify queue.
 The Mergify configuration alone does not prevent a user from bypassing it through an unprotected branch.
 
-As checked on 2026-11-17, main has no GitHub branch protection or repository rulesets.
+As checked on 2026-12-07, main has GitHub branch protection with the required checks listed above. Personal repositories cannot restrict pushes or set review-bypass lists through branch protection, so the review count stays at zero. Requiring reviews later needs a second reviewer. A disabled placeholder ruleset named "default" also exists.
 The Mergify CLI can read an empty queue using the existing GitHub credential fallback.
 Dedicated Mergify login is absent. GitHub app-installation inspection returns 403 for the current token.
 A read-only simulation reports no workflow automation rules, as expected for a queue-only configuration.
