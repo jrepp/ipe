@@ -1,10 +1,31 @@
 version: 2
 updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+
   - package-ecosystem: npm
     directory: /docs
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: npm
+    directory: /design/enterprise-intent-contracts
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: npm
+    directory: /tools/integration-packages
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: npm
+    directory: /testing/integration
     schedule:
       interval: monthly
