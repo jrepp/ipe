@@ -5,6 +5,9 @@ on:
     branches: [ master, main, develop ]
   pull_request:
     branches: [ master, main, develop ]
+  schedule:
+    # Nightly full OS/toolchain matrix on the default branch at 04:00 UTC.
+    - cron: '0 4 * * *'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -13,6 +16,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # RUSTFLAGS: "-D warnings"  # TODO: Re-enable after cleaning up warnings
+
+# Tiered CI: pull requests and pushes to main run the fast checks plus the
+# `test-pr` leg (ubuntu, stable, all features). The full OS/toolchain matrix
+# (`test`) runs nightly on the default branch via the schedule trigger.
 
 jobs:
   fmt:
@@ -69,6 +76,9 @@ jobs:
     name: Test Suite
     timeout-minutes: 40
     runs-on: ${{ matrix.os }}
+    # Full OS/toolchain matrix runs nightly; PRs and pushes to main use the
+    # faster `test-pr` leg below.
+    if: github.event_name == 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -110,6 +120,44 @@ jobs:
             v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cachekey }}-test-${{ matrix.rust }}-all-features-${{ hashFiles('**/Cargo.toml', '.cargo/config', '.cargo/config.toml', 'rust-toolchain', 'rust-toolchain.toml') }}-${{ hashFiles('**/Cargo.lock') }}-
 
       # cargo test compiles the workspace and its test targets before running them.
+      - name: Run tests
+        run: cargo test --locked --workspace --all-features --verbose
+
+  # Fast pull-request test leg. The full OS/toolchain matrix runs nightly (see
+  # the `test` job); this keeps PR feedback quick while preserving an
+  # all-features workspace test on every PR and push to main.
+  test-pr:
+    name: Test Suite (pull request)
+    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    if: github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        id: toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/registry
+          key: ${{ runner.os }}-stable-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Cache cargo index
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/git
+          key: ${{ runner.os }}-stable-cargo-index-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Cache cargo build
+        uses: actions/cache@v6
+        with:
+          path: target
+          key: v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cachekey }}-test-stable-all-features-${{ hashFiles('**/Cargo.toml', '.cargo/config', '.cargo/config.toml', 'rust-toolchain', 'rust-toolchain.toml') }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cachekey }}-test-stable-all-features-${{ hashFiles('**/Cargo.toml', '.cargo/config', '.cargo/config.toml', 'rust-toolchain', 'rust-toolchain.toml') }}-${{ hashFiles('**/Cargo.lock') }}-
+
       - name: Run tests
         run: cargo test --locked --workspace --all-features --verbose
 
@@ -254,7 +302,7 @@ jobs:
     name: CI gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [fmt, clippy, test, test-default-features, build-release, check-docs, minimal-versions]
+    needs: [fmt, clippy, test, test-pr, test-default-features, build-release, check-docs, minimal-versions]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
@@ -262,5 +310,15 @@ jobs:
       - name: Require every prerequisite to succeed
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$JOB_RESULTS"
+          # `test` (full matrix) runs nightly and `test-pr` runs on PRs and
+          # pushes, so exactly one is skipped per event. Require the leg that
+          # matches the event to succeed, and require every other job to
+          # succeed or be skipped for that event.
+          jq -e --arg event "$EVENT_NAME" '
+            length > 0
+            and all(.[]; .result == "success" or .result == "skipped")
+            and (if $event == "schedule" then .test.result == "success"
+                 else ."test-pr".result == "success" end)
+          ' <<< "$JOB_RESULTS"

@@ -1,13 +1,13 @@
 name: Performance Benchmarks
 
+# Benchmarks and memory profiling are measurement, not PR correctness gates
+# (no performance thresholds are enforced). They run nightly on the default
+# branch so PR-time CI stays light.
 on:
-  push:
-    branches: [ master, main, develop ]
-  pull_request:
-    branches: [ master, main, develop ]
   schedule:
-    # Run benchmarks daily at 02:00 UTC
+    # Nightly at 02:00 UTC
     - cron: '0 2 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
