@@ -30,7 +30,7 @@ anyhow = ">=1.0.75"
 
 # Performance
 arc-swap = "1.9"
-parking_lot = "0.12"
+parking_lot = "0.13"
 
 # WASM
 wasm-bindgen = "0.2.88"
