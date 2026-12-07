@@ -2,8 +2,9 @@
 
 #![cfg(feature = "approvals")]
 
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use ipe_core::approval::{Approval, ApprovalCheck, ApprovalStore};
+use std::hint::black_box;
 use std::sync::Arc;
 
 fn bench_approval_grant(c: &mut Criterion) {

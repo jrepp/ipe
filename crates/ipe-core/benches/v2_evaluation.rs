@@ -17,9 +17,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use criterion::{black_box, Criterion, Throughput};
+use criterion::{Criterion, Throughput};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::hint::black_box;
 
 use ipe_core::runtime_facts::{
     CollectionConfig, FactMutation, FactSnapshot, FactStore, FieldSchema, IngestionMode, Schema,

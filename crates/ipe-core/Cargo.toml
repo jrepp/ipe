@@ -19,14 +19,14 @@ tracing = { workspace = true }
 # Approval storage (optional feature)
 rocksdb = { workspace = true, optional = true }
 sha2 = { version = "0.10.9", optional = true }
-tempfile = { version = "3.8", optional = true }
+tempfile = { version = "3.27", optional = true }
 
 [features]
 default = []
 approvals = ["rocksdb", "tempfile", "sha2"]
 
 [dev-dependencies]
-criterion = "0.5"
+criterion = "0.8"
 # Fix minimal versions - criterion depends on regex, ensure we use >= 1.5.5 to avoid syntax module issues
 regex = ">=1.5.5"
 

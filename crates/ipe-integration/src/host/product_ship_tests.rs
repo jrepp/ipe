@@ -48,7 +48,7 @@ async fn product_ship_collector_emits_bounded_receipt_bound_hierarchy_and_unknow
     let provider_denied = denied.clone();
     let payload = provider_payload.clone();
     let router = Router::new().route(
-        "/qualification/:release_id",
+        "/qualification/{release_id}",
         get(move |RequestPath(release_id): RequestPath<String>| {
             let denied = provider_denied.clone();
             let payload = payload.clone();
