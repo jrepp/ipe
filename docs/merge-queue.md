@@ -20,22 +20,22 @@ Review conditions apply to the original PRs; required CI runs on Mergify's tempo
 
 | Required GitHub Actions check | Coverage |
 | --- | --- |
-| CI gate | Format, Clippy, all test matrix variants, default features, the Linux release build, Rust docs, and minimal versions. |
-| Security gate | Dependency audit, deny, Miri, sanitizers, and supply-chain checks. |
-| Coverage gate | Overall and per-crate coverage jobs. |
-| Performance gate | Benchmark and memory-profiling jobs. |
+| CI gate | Format, Clippy, the pull-request test leg (ubuntu, stable, all features), default features, the Linux release build, Rust docs, and minimal versions. |
+| Security gate | Dependency audit, deny, and Miri. |
 | Runtime acceptance | External HTTP facts, policy documents, and imports; CI separately runs workspace tests. |
 | Integration acceptance | Integration tests, adapters, host views, and external-client acceptance. |
 | Build and check docs site | Static site build, tests, and portable archive. |
 | Validate design documentation | Docuchango metadata, links, and traceability. |
 | Workflow validation | Actions syntax, Mergify schema, and merge-gate regression tests. |
 
-The aggregate gates require success from every prerequisite. Failure, cancellation, skipping, and empty results cannot produce a successful gate.
+Tiered CI keeps pull-request feedback fast. The full OS/toolchain test matrix (ci.yml), benchmarks and memory profiling (bench.yml), coverage (coverage.yml), and sanitizers with supply-chain checks (security.yml) are nightly runs on the default branch, not pull-request gates. They remain available through workflow_dispatch.
+
+The aggregate gates require success from every always-on prerequisite and from the test leg that matches the event: the full matrix on schedule runs, the pull-request leg otherwise. Failure, cancellation, and empty results cannot produce a successful gate. Nightly-only jobs are skipped on pull-request runs and do not fail the gate; on scheduled runs they must succeed.
 Canceled workflows stop their gates so obsolete runs do not block newer commits in the same concurrency group. An active workflow still runs its gate after a prerequisite fails. Mergify requires a successful gate, so a canceled or skipped gate cannot authorize a merge.
 Integration acceptance runs on all PRs, including documentation-only and workflow-only changes.
 Other required workflows already run without PR path filters. These choices increase CI work but avoid absent required checks.
-macOS and Windows release builds run nightly and on demand; their test matrices remain in PR CI. See the [release guide](release-guide.md).
-Existing checks and their failure policies remain intact. Do not remove a gate to bypass an existing failure.
+Nightly runs catch regressions that pull-request CI no longer runs; watch for scheduled-run failures on main. macOS and Windows release builds run nightly and on demand. See the [release guide](release-guide.md).
+Existing checks and their failure policies remain intact. Do not remove a gate to bypass an existing failure. Tiering moves work to nightly by policy; it is not a way to bypass a failing check.
 
 Mergify normally creates draft PRs for speculative batches. These use pull_request workflows, not GitHub's separate native merge_group queue.
 Do not skip required checks based on draft state, bot identity, or a Mergify branch name.

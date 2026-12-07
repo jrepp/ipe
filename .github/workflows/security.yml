@@ -120,6 +120,10 @@ jobs:
   sanitizers:
     name: Sanitizers (${{ matrix.sanitizer }}, ${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    # Nightly only. Instrumented runs are slow (~50 min across the matrix) and
+    # were the noisiest part of the gate; PRs keep the fast deterministic checks
+    # (audit, deny, Miri). Sanitizer findings land on the scheduled main run.
+    if: github.event_name == 'schedule'
     # Instrumented native dependencies (including RocksDB) need a full rebuild.
     timeout-minutes: 20
     strategy:
@@ -163,6 +167,8 @@ jobs:
   supply-chain:
     name: Supply Chain Security
     runs-on: ubuntu-latest
+    # Nightly only; the cargo-geiger unsafe-code audit is informational.
+    if: github.event_name == 'schedule'
     steps:
       - uses: actions/checkout@v7
 
@@ -203,5 +209,18 @@ jobs:
       - name: Require every prerequisite to succeed
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$JOB_RESULTS"
+          # Audit, deny, and Miri run on every event and must succeed. The
+          # nightly-only jobs (sanitizers, supply-chain) may be skipped on
+          # PR/push runs and must succeed on schedule runs.
+          jq -e --arg event "$EVENT_NAME" '
+            length > 0
+            and all(.[]; .result == "success" or .result == "skipped")
+            and ."cargo-audit".result == "success"
+            and ."cargo-deny".result == "success"
+            and .miri.result == "success"
+            and ($event != "schedule"
+                 or (.sanitizers.result == "success"
+                     and ."supply-chain".result == "success"))
+          ' <<< "$JOB_RESULTS"

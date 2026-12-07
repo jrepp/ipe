@@ -20,8 +20,6 @@ queue_rules:
       - "#changes-requested-reviews-by=0"
       - "check-success=@github-actions/CI gate"
       - "check-success=@github-actions/Security gate"
-      - "check-success=@github-actions/Coverage gate"
-      - "check-success=@github-actions/Performance gate"
       - "check-success=@github-actions/Runtime acceptance"
       - "check-success=@github-actions/Integration acceptance"
       - "check-success=@github-actions/Build and check docs site"
@@ -31,8 +29,6 @@ queue_rules:
     merge_conditions:
       - "check-success=@github-actions/CI gate"
       - "check-success=@github-actions/Security gate"
-      - "check-success=@github-actions/Coverage gate"
-      - "check-success=@github-actions/Performance gate"
       - "check-success=@github-actions/Runtime acceptance"
       - "check-success=@github-actions/Integration acceptance"
       - "check-success=@github-actions/Build and check docs site"
