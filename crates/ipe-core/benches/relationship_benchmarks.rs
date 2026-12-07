@@ -2,8 +2,9 @@
 
 #![cfg(feature = "approvals")]
 
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use ipe_core::relationship::{Relationship, RelationshipQuery, RelationshipStore};
+use std::hint::black_box;
 
 fn bench_relationship_add(c: &mut Criterion) {
     let mut group = c.benchmark_group("relationship_add");

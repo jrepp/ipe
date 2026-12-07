@@ -827,17 +827,20 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
         .route("/health", get(|| async { Json(json!({"status":"healthy"})) }))
         .route("/ready", get(ready))
-        .route("/v1/scopes/:tenant/:environment/evaluate", post(evaluate))
-        .route("/v1/scopes/:tenant/:environment/catalog", get(catalog))
-        .route("/v1/scopes/:tenant/:environment/policies/test", post(test_document))
-        .route("/v1/scopes/:tenant/:environment/policies/:id/revisions", post(publish_document))
+        .route("/v1/scopes/{tenant}/{environment}/evaluate", post(evaluate))
+        .route("/v1/scopes/{tenant}/{environment}/catalog", get(catalog))
+        .route("/v1/scopes/{tenant}/{environment}/policies/test", post(test_document))
         .route(
-            "/v1/scopes/:tenant/:environment/policies/:id/revisions/:revision",
+            "/v1/scopes/{tenant}/{environment}/policies/{id}/revisions",
+            post(publish_document),
+        )
+        .route(
+            "/v1/scopes/{tenant}/{environment}/policies/{id}/revisions/{revision}",
             get(inspect_document),
         )
-        .route("/v1/scopes/:tenant/:environment/connectors", get(connector_status))
-        .route("/v1/scopes/:tenant/:environment/facts/:collection/commit", post(commit))
-        .route("/v1/scopes/:tenant/:environment/facts/:collection/:key", get(inspect_fact))
+        .route("/v1/scopes/{tenant}/{environment}/connectors", get(connector_status))
+        .route("/v1/scopes/{tenant}/{environment}/facts/{collection}/commit", post(commit))
+        .route("/v1/scopes/{tenant}/{environment}/facts/{collection}/{key}", get(inspect_fact))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(Arc::clone(&state));
     info!(address=%listener.local_addr()?,"runtime API listening");

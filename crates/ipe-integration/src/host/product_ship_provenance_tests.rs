@@ -48,7 +48,7 @@ async fn product_ship_provenance_is_bounded_receipt_bound_and_keeps_unknown_join
     let denied = Arc::new(AtomicBool::new(false));
     let provider_denied = denied.clone();
     let router = Router::new().route(
-        "/control-context/:control_id",
+        "/control-context/{control_id}",
         get(move |RequestPath(control_id): RequestPath<String>| {
             let denied = provider_denied.clone();
             let contexts = provider_contexts.clone();
