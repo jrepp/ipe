@@ -8,6 +8,7 @@ on:
   schedule:
     # Nightly full OS/toolchain matrix on the default branch at 04:00 UTC.
     - cron: '0 4 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -76,9 +77,9 @@ jobs:
     name: Test Suite
     timeout-minutes: 40
     runs-on: ${{ matrix.os }}
-    # Full OS/toolchain matrix runs nightly; PRs and pushes to main use the
-    # faster `test-pr` leg below.
-    if: github.event_name == 'schedule'
+    # Full OS/toolchain matrix runs nightly and on manual dispatch; PRs and
+    # pushes to main use the faster `test-pr` leg below.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -130,7 +131,7 @@ jobs:
     name: Test Suite (pull request)
     timeout-minutes: 40
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v7
 
@@ -312,13 +313,14 @@ jobs:
           JOB_RESULTS: ${{ toJSON(needs) }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          # `test` (full matrix) runs nightly and `test-pr` runs on PRs and
-          # pushes, so exactly one is skipped per event. Require the leg that
-          # matches the event to succeed, and require every other job to
-          # succeed or be skipped for that event.
+          # `test` (full matrix) runs nightly and on manual dispatch; `test-pr`
+          # runs on PRs and pushes, so exactly one is skipped per event. Require
+          # the leg that matches the event to succeed, and require every other
+          # job to succeed or be skipped for that event.
           jq -e --arg event "$EVENT_NAME" '
             length > 0
             and all(.[]; .result == "success" or .result == "skipped")
-            and (if $event == "schedule" then .test.result == "success"
+            and (if ($event == "schedule" or $event == "workflow_dispatch")
+                 then .test.result == "success"
                  else ."test-pr".result == "success" end)
           ' <<< "$JOB_RESULTS"

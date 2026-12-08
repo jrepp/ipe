@@ -66,11 +66,16 @@ class MergeQueueChecks(unittest.TestCase):
             self.assertEqual(run_gate_step(ci_gate, nightly_skipped, event).returncode, 0)
             pr_leg_skipped = dict(baseline, **{'test-pr': {'result': 'skipped'}})
             self.assertNotEqual(run_gate_step(ci_gate, pr_leg_skipped, event).returncode, 0)
-        self.assertEqual(run_gate_step(ci_gate, baseline, 'schedule').returncode, 0)
-        matrix_skipped = dict(baseline, test={'result': 'skipped'})
-        self.assertNotEqual(run_gate_step(ci_gate, matrix_skipped, 'schedule').returncode, 0)
+        # Manual dispatch runs the nightly tier and is gated like schedule.
+        for event in ['schedule', 'workflow_dispatch']:
+            self.assertEqual(run_gate_step(ci_gate, baseline, event).returncode, 0)
+            matrix_skipped = dict(baseline, test={'result': 'skipped'})
+            self.assertNotEqual(run_gate_step(ci_gate, matrix_skipped, event).returncode, 0)
+            # The PR leg is skipped on nightly/dispatch events and stays optional.
+            pr_leg_skipped = dict(baseline, **{'test-pr': {'result': 'skipped'}})
+            self.assertEqual(run_gate_step(ci_gate, pr_leg_skipped, event).returncode, 0)
         for job in ci_gate['needs']:
-            for event in ['pull_request', 'schedule']:
+            for event in ['pull_request', 'schedule', 'workflow_dispatch']:
                 failed = dict(baseline, **{job: {'result': 'failure'}})
                 run = run_gate_step(ci_gate, failed, event)
                 self.assertNotEqual(run.returncode, 0, (job, event))
@@ -91,12 +96,13 @@ class MergeQueueChecks(unittest.TestCase):
             nightly_skipped = dict(sec_baseline, sanitizers={'result': 'skipped'},
                                    **{'supply-chain': {'result': 'skipped'}})
             self.assertEqual(run_gate_step(sec_gate, nightly_skipped, event).returncode, 0)
-        self.assertEqual(run_gate_step(sec_gate, sec_baseline, 'schedule').returncode, 0)
-        for nightly_job in ['sanitizers', 'supply-chain']:
-            skipped = dict(sec_baseline, **{nightly_job: {'result': 'skipped'}})
-            self.assertNotEqual(run_gate_step(sec_gate, skipped, 'schedule').returncode, 0)
+        for event in ['schedule', 'workflow_dispatch']:
+            self.assertEqual(run_gate_step(sec_gate, sec_baseline, event).returncode, 0)
+            for nightly_job in ['sanitizers', 'supply-chain']:
+                skipped = dict(sec_baseline, **{nightly_job: {'result': 'skipped'}})
+                self.assertNotEqual(run_gate_step(sec_gate, skipped, event).returncode, 0)
         for job in ['cargo-audit', 'cargo-deny', 'miri']:
-            for event in ['pull_request', 'schedule']:
+            for event in ['pull_request', 'schedule', 'workflow_dispatch']:
                 failed = dict(sec_baseline, **{job: {'result': 'failure'}})
                 run = run_gate_step(sec_gate, failed, event)
                 self.assertNotEqual(run.returncode, 0, (job, event))
@@ -113,16 +119,20 @@ class MergeQueueChecks(unittest.TestCase):
                 self.assertIn('workflow_dispatch', workflow['on'])
         ci = load(WORKFLOWS / 'ci.yml')
         self.assertIn('schedule', ci['on'])
-        self.assertEqual(ci['jobs']['test']['if'], "github.event_name == 'schedule'")
-        self.assertEqual(ci['jobs']['test-pr']['if'], "github.event_name != 'schedule'")
+        self.assertIn('workflow_dispatch', ci['on'])
+        self.assertEqual(ci['jobs']['test']['if'],
+                         "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'")
+        self.assertEqual(ci['jobs']['test-pr']['if'],
+                         "github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'")
         self.assertIn('test-pr', ci['jobs']['queue-gate']['needs'])
         test_pr_commands = [step.get('run', '') for step in ci['jobs']['test-pr']['steps']]
         self.assertIn('cargo test --locked --workspace --all-features --verbose',
                       test_pr_commands)
         security = load(WORKFLOWS / 'security.yml')
+        self.assertIn('workflow_dispatch', security['on'])
         for job in ['sanitizers', 'supply-chain']:
             self.assertEqual(security['jobs'][job]['if'],
-                             "github.event_name == 'schedule'")
+                             "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'")
         for job in ['cargo-audit', 'cargo-deny', 'miri']:
             self.assertIsNone(security['jobs'][job].get('if'))
         # The merge queue must not require checks that only run nightly.
