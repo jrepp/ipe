@@ -7,6 +7,6 @@
     "export": "node export.cjs && node export.cjs enforcement-detail.html policy-enforcement.html"
   },
   "devDependencies": {
-    "playwright": "1.65.1"
+    "playwright": "1.65.2"
   }
 }
