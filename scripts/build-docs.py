@@ -42,7 +42,7 @@ def main():
     # Keep source examples from the runtime contract and evidence design available offline.
     sources += [ROOT / "crates/ipe-core/src/runtime_policy.rs",
                 ROOT / "crates/ipe-core/src/runtime_facts.rs",
-                ROOT / "crates/ipe-integration/src/host/governance.rs",
+                ROOT / "crates/ipe-integration/src/host/model.rs",
                 ROOT / "tools/product-ship-mocks/app.js"]
     tracked = subprocess.run(["git", "ls-files", "*.md"], cwd=ROOT, capture_output=True, text=True, check=True)
     sources += [ROOT / path for path in tracked.stdout.splitlines()]

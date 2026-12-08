@@ -23,7 +23,7 @@ No diagram or coverage row establishes a running service or a passed feature tes
 | --- | --- | --- |
 | Runtime | [Runtime guide](../../docs/runtime-data.md) and [fact storage](../../crates/ipe-core/src/runtime_facts.rs) | Scoped facts, expiry, immutable evaluation snapshots, and policy revisions exist. |
 | Integration | [Host guide](../../docs/integration-host.md) | Collector runs, records, and review catalogs exist. The host does not publish enforcement facts. |
-| Governance | [Governance records](../../crates/ipe-integration/src/host/governance.rs) | Control mechanisms and some role validity fields exist; no complete hard/soft control lifecycle exists here. |
+| Governance | [Governance records](../../crates/ipe-integration/src/host/model.rs) | Control mechanisms and some role validity fields exist; no complete hard/soft control lifecycle exists here. |
 | Preview | [Policy map source](../../tools/product-ship-mocks/app.js) | Sample policy dependencies and evidence details exist; no live service topology is established. |
 | Domain | [RFC 013](../../rfcs/013-domain-constraints-and-projections.md) | Owns source descriptions and projections. |
 | Publication | [RFC 014](../../rfcs/014-fact-publication-and-synchronization.md) | Owns delivery ordering, expiry preservation, and receiver recovery. |
