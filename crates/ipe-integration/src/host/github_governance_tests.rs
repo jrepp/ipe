@@ -146,7 +146,7 @@ async fn github_collector_captures_governance_and_keeps_read_gaps_partial() {
             let model = record.model.as_ref().unwrap();
             assert_eq!(model.schema_version, 2);
             if let model::Entity::Governance { record: description } = &model.entity {
-                assert_ne!(description.kind(), governance::Kind::Contract);
+                assert_ne!(description.kind(), model::Kind::Contract);
                 if description.is_temporal() {
                     assert_eq!(record.expires_at, Some(record.observed_at + 900));
                 }
@@ -165,7 +165,7 @@ async fn github_collector_captures_governance_and_keeps_read_gaps_partial() {
             assert!(!text.contains("\"principal_kind\":\"human\""));
             assert!(text.contains("\"principal_kind\":\"unknown\""));
             assert!(text.contains("\"principal_kind\":\"group\""));
-            assert!(governance.iter().any(|r|r.model.as_ref().is_some_and(|m|matches!(&m.entity,model::Entity::Governance {record} if record.kind()==governance::Kind::ContactMethod))));
+            assert!(governance.iter().any(|r|r.model.as_ref().is_some_and(|m|matches!(&m.entity,model::Entity::Governance {record} if record.kind()==model::Kind::ContactMethod))));
             if let Some(path) = std::env::var_os("IPE_GITHUB_GOVERNANCE_TEST_ARTIFACT") {
                 std::fs::write(path, serde_json::to_vec_pretty(&run).unwrap()).unwrap();
             }

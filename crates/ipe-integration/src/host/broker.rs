@@ -1,10 +1,10 @@
 //! Shared named read operations. Packages cannot choose origins or credentials.
+use super::{digest, name};
 use crate::document::parse_yaml_located;
 use reqwest::{header, Client, Url};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     time::{Duration, Instant},
@@ -73,11 +73,6 @@ pub(super) struct Metrics {
     pub latency_ms: u64,
 }
 
-pub(super) fn name(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 64
-        && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-}
 fn safe_parameter(value: &str, kind: &str) -> bool {
     if value.is_empty() || value.len() > 512 {
         return false;
@@ -98,9 +93,6 @@ fn safe_parameter(value: &str, kind: &str) -> bool {
         }),
         _ => false,
     }
-}
-pub(super) fn digest(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
 }
 impl Broker {
     pub async fn new(configs: Vec<ConnectionConfig>, operations: Vec<Operation>) -> Result<Self> {
