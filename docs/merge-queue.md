@@ -30,7 +30,7 @@ Review conditions apply to the original PRs; required CI runs on Mergify's tempo
 
 Tiered CI keeps pull-request feedback fast. The full OS/toolchain test matrix (ci.yml), benchmarks and memory profiling (bench.yml), coverage (coverage.yml), and sanitizers with supply-chain checks (security.yml) are nightly runs on the default branch, not pull-request gates. They remain available through workflow_dispatch.
 
-The aggregate gates require success from every always-on prerequisite and from the test leg that matches the event: the full matrix on schedule runs, the pull-request leg otherwise. Failure, cancellation, and empty results cannot produce a successful gate. Nightly-only jobs are skipped on pull-request runs and do not fail the gate; on scheduled runs they must succeed.
+The aggregate gates require success from every always-on prerequisite and from the test leg that matches the event: the full matrix on schedule and manual dispatch runs, the pull-request leg otherwise. Failure, cancellation, and empty results cannot produce a successful gate. Nightly-only jobs are skipped on pull-request runs and do not fail the gate; on scheduled runs they must succeed.
 Canceled workflows stop their gates so obsolete runs do not block newer commits in the same concurrency group. An active workflow still runs its gate after a prerequisite fails. Mergify requires a successful gate, so a canceled or skipped gate cannot authorize a merge.
 Integration acceptance runs on all PRs, including documentation-only and workflow-only changes.
 Other required workflows already run without PR path filters. These choices increase CI work but avoid absent required checks.

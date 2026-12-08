@@ -8,6 +8,7 @@ on:
   schedule:
     # Run security audit daily at 00:00 UTC
     - cron: '0 0 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -122,8 +123,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Nightly only. Instrumented runs are slow (~50 min across the matrix) and
     # were the noisiest part of the gate; PRs keep the fast deterministic checks
-    # (audit, deny, Miri). Sanitizer findings land on the scheduled main run.
-    if: github.event_name == 'schedule'
+    # (audit, deny, Miri). Sanitizer findings land on the scheduled main run
+    # and on manual dispatch runs.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # Instrumented native dependencies (including RocksDB) need a full rebuild.
     timeout-minutes: 20
     strategy:
@@ -167,8 +169,9 @@ jobs:
   supply-chain:
     name: Supply Chain Security
     runs-on: ubuntu-latest
-    # Nightly only; the cargo-geiger unsafe-code audit is informational.
-    if: github.event_name == 'schedule'
+    # Nightly and manual dispatch only; the cargo-geiger unsafe-code audit is
+    # informational.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v7
 
@@ -212,15 +215,15 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           # Audit, deny, and Miri run on every event and must succeed. The
-          # nightly-only jobs (sanitizers, supply-chain) may be skipped on
-          # PR/push runs and must succeed on schedule runs.
+          # nightly jobs (sanitizers, supply-chain) may be skipped on PR/push
+          # runs and must succeed on schedule and manual dispatch runs.
           jq -e --arg event "$EVENT_NAME" '
             length > 0
             and all(.[]; .result == "success" or .result == "skipped")
             and ."cargo-audit".result == "success"
             and ."cargo-deny".result == "success"
             and .miri.result == "success"
-            and ($event != "schedule"
+            and (($event != "schedule" and $event != "workflow_dispatch")
                  or (.sanitizers.result == "success"
                      and ."supply-chain".result == "success"))
           ' <<< "$JOB_RESULTS"
