@@ -10,7 +10,6 @@
 # gate until their recorded debt is fixed or the tool grows an allowance.
 #   rust.reachability.unreachable-code      5 rmcp #[tool_router] macro false
 #                                           positives, 2 dead relationship fns
-#   rust.errors.typed-api-errors            3 Result<_, String> APIs
 #   rust.concurrency.no-blocking-in-async   10 async fns reaching blocking I/O
 # Run `overtruss-rust audit` for the current inventory. Promote a code into the
 # gate once its findings reach zero and `overtruss-rust check <code>` passes.
@@ -29,6 +28,7 @@ exec overtruss-rust check \
   rust.architecture.unsafe-in-declared-layers \
   rust.architecture.owned-api-types \
   rust.security.unsafe-budget \
+  rust.errors.typed-api-errors \
   rust.reachability.public-items-have-outside-users \
   rust.concurrency.owned-tasks \
   rust.concurrency.consistent-lock-order \
