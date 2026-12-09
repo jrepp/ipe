@@ -230,24 +230,31 @@ fn private_file(path: &Path) -> Result<File> {
     }
     options.open(path).map_err(|_| "state_unavailable")
 }
-fn persist(dir: &Path, store: &Store) -> Result<()> {
+/// Write the store to disk on a blocking thread. The file work is the slow
+/// part; the async caller awaits it instead of holding the runtime thread.
+async fn persist(dir: &Path, store: &Store) -> Result<()> {
     let bytes = serde_json::to_vec(store).map_err(|_| "state_invalid")?;
     if bytes.len() > MAX_STORE {
         return Err("state_capacity");
     }
-    let tmp = dir.join("state.tmp");
-    let mut file = private_file(&tmp)?;
-    file.set_len(0).map_err(|_| "state_write_failed")?;
-    file.write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .map_err(|_| "state_write_failed")?;
-    drop(file);
-    std::fs::rename(tmp, dir.join("state.json")).map_err(|_| "state_write_failed")?;
-    // Unix can sync the directory entry after rename. Windows does not expose
-    // directory fsync through File::open; the file itself was synced above.
-    #[cfg(unix)]
-    File::open(dir).and_then(|f| f.sync_all()).map_err(|_| "state_write_failed")?;
-    Ok(())
+    let dir = dir.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let tmp = dir.join("state.tmp");
+        let mut file = private_file(&tmp)?;
+        file.set_len(0).map_err(|_| "state_write_failed")?;
+        file.write_all(&bytes)
+            .and_then(|_| file.sync_all())
+            .map_err(|_| "state_write_failed")?;
+        drop(file);
+        std::fs::rename(tmp, dir.join("state.json")).map_err(|_| "state_write_failed")?;
+        // Unix can sync the directory entry after rename. Windows does not expose
+        // directory fsync through File::open; the file itself was synced above.
+        #[cfg(unix)]
+        File::open(dir).and_then(|f| f.sync_all()).map_err(|_| "state_write_failed")?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| "state_write_failed")?
 }
 impl Host {
     pub async fn new(config: Config) -> Result<Arc<Self>> {
@@ -262,32 +269,35 @@ impl Host {
         }
         assessments::validate_rules(&config.evidence_rules)?;
         let broker = Broker::new(config.connections.clone(), config.operations.clone()).await?;
-        if !config.state_dir.exists() {
-            let mut builder = std::fs::DirBuilder::new();
-            builder.recursive(true);
+        let dir = config.state_dir.clone();
+        let (lock, stored) = tokio::task::spawn_blocking(move || {
+            if !dir.exists() {
+                let mut builder = std::fs::DirBuilder::new();
+                builder.recursive(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    builder.mode(0o700);
+                }
+                builder.create(&dir).map_err(|_| "state_unavailable")?;
+            }
+            let metadata = std::fs::symlink_metadata(&dir).map_err(|_| "state_unavailable")?;
+            if !metadata.is_dir() || metadata.file_type().is_symlink() {
+                return Err("unsafe_state_path");
+            }
             #[cfg(unix)]
             {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
+                use std::os::unix::fs::PermissionsExt;
+                if metadata.permissions().mode() & 0o077 != 0 {
+                    return Err("state_directory_not_private");
+                }
             }
-            builder.create(&config.state_dir).map_err(|_| "state_unavailable")?;
-        }
-        let metadata =
-            std::fs::symlink_metadata(&config.state_dir).map_err(|_| "state_unavailable")?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
-            return Err("unsafe_state_path");
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if metadata.permissions().mode() & 0o077 != 0 {
-                return Err("state_directory_not_private");
+            let lock = private_file(&dir.join("writer.lock"))?;
+            lock.try_lock().map_err(|_| "state_locked")?;
+            let path = dir.join("state.json");
+            if !path.exists() {
+                return Ok((lock, None));
             }
-        }
-        let lock = private_file(&config.state_dir.join("writer.lock"))?;
-        lock.try_lock().map_err(|_| "state_locked")?;
-        let path = config.state_dir.join("state.json");
-        let mut store: Store = if path.exists() {
             let mut bytes = Vec::new();
             private_file(&path)?
                 .take((MAX_STORE + 1) as u64)
@@ -296,9 +306,13 @@ impl Host {
             if bytes.len() > MAX_STORE {
                 return Err("state_capacity");
             }
-            ipe_json::parse(&bytes).map_err(|_| "state_invalid")?
-        } else {
-            Store::default()
+            Ok((lock, Some(bytes)))
+        })
+        .await
+        .map_err(|_| "state_unavailable")??;
+        let mut store: Store = match stored {
+            Some(bytes) => ipe_json::parse(&bytes).map_err(|_| "state_invalid")?,
+            None => Store::default(),
         };
         if store.integrations.len() > 4 {
             return Err("state_capacity");
@@ -333,7 +347,7 @@ impl Host {
             installed.next_due = now() + installed.package.interval_seconds;
             adapters.insert(id.clone(), adapter);
         }
-        persist(&config.state_dir, &store)?;
+        persist(&config.state_dir, &store).await?;
         Ok(Arc::new(Self {
             config,
             broker,
@@ -509,7 +523,7 @@ impl Host {
                 runs: old.map_or_else(Vec::new, |i| i.runs),
             },
         );
-        if let Err(code) = persist(&self.config.state_dir, &store) {
+        if let Err(code) = persist(&self.config.state_dir, &store).await {
             *store = prior;
             return Err(code);
         }
@@ -556,7 +570,7 @@ impl Host {
             progress: Vec::new(),
             trace: Some(RunTrace::new()),
         });
-        if let Err(code) = persist(&self.config.state_dir, &store) {
+        if let Err(code) = persist(&self.config.state_dir, &store).await {
             *store = prior;
             return Err(code);
         }
@@ -867,7 +881,7 @@ impl Host {
                 }
             }
         }
-        if let Err(code) = persist(&self.config.state_dir, &store) {
+        if let Err(code) = persist(&self.config.state_dir, &store).await {
             *store = prior;
             if let Some(run) = store
                 .integrations
@@ -927,7 +941,7 @@ impl Host {
                 }
             }
         }
-        let _ = persist(&self.config.state_dir, &store);
+        let _ = persist(&self.config.state_dir, &store).await;
     }
 }
 #[derive(Deserialize)]
@@ -1261,7 +1275,7 @@ async fn select_revision(
         .revisions
         .select(&revision, restore, now())
         .map_err(|e| error(StatusCode::BAD_REQUEST, e))?;
-    if let Err(code) = persist(&host.config.state_dir, &store) {
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
         *store = prior;
         return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
     }

@@ -629,13 +629,17 @@ impl std::fmt::Display for ReportError {
 }
 impl std::error::Error for ReportError {}
 
-pub fn write_report(directory: &Path, report: &Value) -> std::result::Result<(), ReportError> {
-    std::fs::create_dir_all(directory).map_err(|_| ReportError::DirectoryUnavailable)?;
+/// Write the capture report and its view on a blocking thread. The file work
+/// is the slow part; the async caller awaits it instead of holding the
+/// runtime thread.
+pub async fn write_report(
+    directory: &Path,
+    report: &Value,
+) -> std::result::Result<(), ReportError> {
     let bytes = serde_json::to_vec_pretty(report).map_err(|_| ReportError::EncodingFailed)?;
     if bytes.len() > 16 * 1024 * 1024 {
         return Err(ReportError::ByteLimitExceeded);
     }
-    std::fs::write(directory.join("capture.json"), bytes).map_err(|_| ReportError::WriteFailed)?;
     // Escape HTML-significant characters so captured source cannot terminate the
     // inert JSON script element. The view renders all source fields as text.
     let embedded = serde_json::to_string(report)
@@ -646,16 +650,24 @@ pub fn write_report(directory: &Path, report: &Value) -> std::result::Result<(),
     let standalone = include_str!("../../../tools/github-contract/index.html")
         .replace("<link rel=\"stylesheet\" href=\"style.css\">", &format!("<style>{}</style>",include_str!("../../../tools/github-contract/style.css")))
         .replace("<script src=\"view.js\"></script>", &format!("<script id=\"capture-data\" type=\"application/json\">{embedded}</script><script>{}</script>",include_str!("../../../tools/github-contract/view.js")));
-    std::fs::write(directory.join("report.html"), standalone)
-        .map_err(|_| ReportError::WriteFailed)?;
-    for (name, text) in [
-        ("index.html", include_str!("../../../tools/github-contract/index.html")),
-        ("view.js", include_str!("../../../tools/github-contract/view.js")),
-        ("style.css", include_str!("../../../tools/github-contract/style.css")),
-    ] {
-        std::fs::write(directory.join(name), text).map_err(|_| ReportError::WriteFailed)?;
-    }
-    Ok(())
+    let directory = directory.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&directory).map_err(|_| ReportError::DirectoryUnavailable)?;
+        std::fs::write(directory.join("capture.json"), &bytes)
+            .map_err(|_| ReportError::WriteFailed)?;
+        std::fs::write(directory.join("report.html"), &standalone)
+            .map_err(|_| ReportError::WriteFailed)?;
+        for (name, text) in [
+            ("index.html", include_str!("../../../tools/github-contract/index.html")),
+            ("view.js", include_str!("../../../tools/github-contract/view.js")),
+            ("style.css", include_str!("../../../tools/github-contract/style.css")),
+        ] {
+            std::fs::write(directory.join(name), text).map_err(|_| ReportError::WriteFailed)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| ReportError::WriteFailed)?
 }
 
 #[cfg(test)]
@@ -849,11 +861,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn standalone_report_escapes_captured_html() {
+    #[tokio::test]
+    async fn standalone_report_escapes_captured_html() {
         let dir = tempfile::tempdir().unwrap();
         let report = json!({"source":"</script><script>alert(1)</script>&"});
-        write_report(dir.path(), &report).unwrap();
+        write_report(dir.path(), &report).await.unwrap();
         let html = std::fs::read_to_string(dir.path().join("report.html")).unwrap();
         assert!(!html.contains("</script><script>alert(1)"));
         assert!(html.contains("\\u003c/script\\u003e"));

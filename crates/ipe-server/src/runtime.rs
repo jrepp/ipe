@@ -647,7 +647,7 @@ async fn ready(State(state): State<Arc<AppState>>) -> ApiResult {
     Ok(Json(json!({"status":"ready"})))
 }
 
-fn load(config: Config) -> Result<(SocketAddr, Arc<AppState>), Box<dyn std::error::Error>> {
+async fn load(config: Config) -> Result<(SocketAddr, Arc<AppState>), Box<dyn std::error::Error>> {
     if !config.bind.ip().is_loopback() {
         return Err(
             "runtime API must bind to loopback; use a local TLS proxy for remote access".into()
@@ -774,8 +774,9 @@ fn load(config: Config) -> Result<(SocketAddr, Arc<AppState>), Box<dyn std::erro
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(entry.timeout_seconds));
         if let Some(path) = &entry.ca_certificate {
-            client =
-                client.add_root_certificate(reqwest::Certificate::from_pem(&std::fs::read(path)?)?);
+            let path = path.clone();
+            let pem = tokio::task::spawn_blocking(move || std::fs::read(path)).await??;
+            client = client.add_root_certificate(reqwest::Certificate::from_pem(&pem)?);
         }
         let token = entry
             .token_env
@@ -817,11 +818,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let path = std::env::var("IPE_RUNTIME_CONFIG")
         .map_err(|_| "set IPE_RUNTIME_CONFIG to a runtime bootstrap JSON file")?;
-    let bytes = std::fs::read(path)?;
+    let bytes = tokio::task::spawn_blocking(move || std::fs::read(path)).await??;
     if bytes.len() > 4 * MAX_BODY {
         return Err("bootstrap configuration exceeds 4 MiB".into());
     }
-    let (bind, state) = load(crate::strict_json::parse(&bytes)?)?;
+    let (bind, state) = load(crate::strict_json::parse(&bytes)?).await?;
     // Binding must succeed before any background tasks can access the store.
     let (listener, mut workers) = bind_and_start_workers(bind, &state).await?;
     let app = Router::new()

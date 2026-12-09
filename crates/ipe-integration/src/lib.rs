@@ -548,7 +548,10 @@ async fn read(
 /// Serve only the loopback HTTP control plane; remote clients require an authenticated TLS proxy.
 pub async fn serve(config: Config) -> Result<(), &'static str> {
     let address = config.listen;
-    let app = application(config).map_err(|error| error.code())?;
+    let app = tokio::task::spawn_blocking(move || application(config))
+        .await
+        .map_err(|_| "serve_failed")?
+        .map_err(|error| error.code())?;
     let listener = tokio::net::TcpListener::bind(address).await.map_err(|_| "listen_failed")?;
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
     let server = axum::serve(listener, app).with_graceful_shutdown(async {

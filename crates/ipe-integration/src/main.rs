@@ -29,14 +29,15 @@ async fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 async fn run(args: Arguments) -> Result<(), &'static str> {
-    if std::fs::metadata(&args.config_path)
-        .map_err(|_| "configuration_unavailable")?
-        .len()
-        > 1_048_576
-    {
-        return Err("configuration_limit");
-    }
-    let bytes = std::fs::read(args.config_path).map_err(|_| "configuration_unavailable")?;
+    let path = args.config_path.clone();
+    let bytes = tokio::task::spawn_blocking(move || {
+        if std::fs::metadata(&path).map_err(|_| "configuration_unavailable")?.len() > 1_048_576 {
+            return Err("configuration_limit");
+        }
+        std::fs::read(&path).map_err(|_| "configuration_unavailable")
+    })
+    .await
+    .map_err(|_| "configuration_unavailable")??;
     if args.host {
         let config = ipe_json::parse(&bytes).map_err(|_| "invalid_configuration")?;
         return ipe_integration::host::serve(config).await;

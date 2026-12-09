@@ -42,7 +42,9 @@ async fn main() -> ExitCode {
     };
     match capture(options).await {
         Ok(report) => {
-            if let Err(error) = ipe_integration::github_contract::write_report(&args.out, &report) {
+            if let Err(error) =
+                ipe_integration::github_contract::write_report(&args.out, &report).await
+            {
                 eprintln!("{error}");
                 return ExitCode::FAILURE;
             }
