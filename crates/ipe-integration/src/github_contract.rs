@@ -602,30 +602,58 @@ pub async fn capture(options: CaptureOptions) -> Result<Value> {
     )
 }
 
-pub fn write_report(directory: &Path, report: &Value) -> Result<()> {
-    std::fs::create_dir_all(directory).map_err(|_| "report_directory_failed")?;
-    let bytes = serde_json::to_vec_pretty(report).map_err(|_| "report_encoding_failed")?;
-    if bytes.len() > 16 * 1024 * 1024 {
-        return Err("report_byte_limit");
+/// Why a capture report could not be written. Callers match on the variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportError {
+    DirectoryUnavailable,
+    EncodingFailed,
+    ByteLimitExceeded,
+    WriteFailed,
+}
+
+impl ReportError {
+    /// Stable code for logs, process diagnostics, and tests.
+    pub fn code(&self) -> &'static str {
+        match self {
+            ReportError::DirectoryUnavailable => "report_directory_failed",
+            ReportError::EncodingFailed => "report_encoding_failed",
+            ReportError::ByteLimitExceeded => "report_byte_limit",
+            ReportError::WriteFailed => "report_write_failed",
+        }
     }
-    std::fs::write(directory.join("capture.json"), bytes).map_err(|_| "report_write_failed")?;
+}
+impl std::fmt::Display for ReportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code())
+    }
+}
+impl std::error::Error for ReportError {}
+
+pub fn write_report(directory: &Path, report: &Value) -> std::result::Result<(), ReportError> {
+    std::fs::create_dir_all(directory).map_err(|_| ReportError::DirectoryUnavailable)?;
+    let bytes = serde_json::to_vec_pretty(report).map_err(|_| ReportError::EncodingFailed)?;
+    if bytes.len() > 16 * 1024 * 1024 {
+        return Err(ReportError::ByteLimitExceeded);
+    }
+    std::fs::write(directory.join("capture.json"), bytes).map_err(|_| ReportError::WriteFailed)?;
     // Escape HTML-significant characters so captured source cannot terminate the
     // inert JSON script element. The view renders all source fields as text.
     let embedded = serde_json::to_string(report)
-        .map_err(|_| "report_encoding_failed")?
+        .map_err(|_| ReportError::EncodingFailed)?
         .replace('&', "\\u0026")
         .replace('<', "\\u003c")
         .replace('>', "\\u003e");
     let standalone = include_str!("../../../tools/github-contract/index.html")
         .replace("<link rel=\"stylesheet\" href=\"style.css\">", &format!("<style>{}</style>",include_str!("../../../tools/github-contract/style.css")))
         .replace("<script src=\"view.js\"></script>", &format!("<script id=\"capture-data\" type=\"application/json\">{embedded}</script><script>{}</script>",include_str!("../../../tools/github-contract/view.js")));
-    std::fs::write(directory.join("report.html"), standalone).map_err(|_| "report_write_failed")?;
+    std::fs::write(directory.join("report.html"), standalone)
+        .map_err(|_| ReportError::WriteFailed)?;
     for (name, text) in [
         ("index.html", include_str!("../../../tools/github-contract/index.html")),
         ("view.js", include_str!("../../../tools/github-contract/view.js")),
         ("style.css", include_str!("../../../tools/github-contract/style.css")),
     ] {
-        std::fs::write(directory.join(name), text).map_err(|_| "report_write_failed")?;
+        std::fs::write(directory.join(name), text).map_err(|_| ReportError::WriteFailed)?;
     }
     Ok(())
 }

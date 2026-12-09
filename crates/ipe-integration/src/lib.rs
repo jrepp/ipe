@@ -72,12 +72,63 @@ fn identifier(s: &str) -> bool {
     !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-pub fn application(config: Config) -> Result<Router, &'static str> {
-    script_service::validate_configuration(&config)?;
-    if !config.listen.ip().is_loopback() {
-        return Err("listen_must_be_loopback");
+/// Why the integration runtime could not start. Callers match on the variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApplicationError {
+    ScriptOperations,
+    ListenMustBeLoopback,
+    InvalidOrigin,
+    InvalidScope,
+    MissingIdentityKey,
+    ScriptRequiresIdentityKey,
+    CatalogRequiresIdentityKey,
+    MissingApiToken,
+    MissingProviderCredential,
+    InvalidCredentials,
+    InvalidCa,
+    ClientConfiguration,
+    /// The metadata adapter could not be loaded; carries the loader's code.
+    Adapter(&'static str),
+    /// The script adapter could not be loaded; carries the loader's code.
+    ScriptAdapter(&'static str),
+}
+
+impl ApplicationError {
+    /// Stable code for logs, process diagnostics, and tests.
+    pub fn code(&self) -> &'static str {
+        match self {
+            ApplicationError::ScriptOperations => "invalid_script_operations",
+            ApplicationError::ListenMustBeLoopback => "listen_must_be_loopback",
+            ApplicationError::InvalidOrigin => "invalid_origin",
+            ApplicationError::InvalidScope => "invalid_scope",
+            ApplicationError::MissingIdentityKey => "missing_identity_key",
+            ApplicationError::ScriptRequiresIdentityKey => "script_requires_identity_key",
+            ApplicationError::CatalogRequiresIdentityKey => "catalog_requires_identity_key",
+            ApplicationError::MissingApiToken => "missing_api_token",
+            ApplicationError::MissingProviderCredential => "missing_provider_credential",
+            ApplicationError::InvalidCredentials => "invalid_credentials",
+            ApplicationError::InvalidCa => "invalid_ca",
+            ApplicationError::ClientConfiguration => "client_configuration_failed",
+            ApplicationError::Adapter(code) => code,
+            ApplicationError::ScriptAdapter(code) => code,
+        }
     }
-    let origin = reqwest::Url::parse(&config.origin).map_err(|_| "invalid_origin")?;
+}
+impl std::fmt::Display for ApplicationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code())
+    }
+}
+impl std::error::Error for ApplicationError {}
+
+pub fn application(config: Config) -> Result<Router, ApplicationError> {
+    script_service::validate_configuration(&config)
+        .map_err(|_| ApplicationError::ScriptOperations)?;
+    if !config.listen.ip().is_loopback() {
+        return Err(ApplicationError::ListenMustBeLoopback);
+    }
+    let origin =
+        reqwest::Url::parse(&config.origin).map_err(|_| ApplicationError::InvalidOrigin)?;
     if origin.scheme() != "https"
         || origin.host_str().is_none()
         || !origin.username().is_empty()
@@ -86,10 +137,10 @@ pub fn application(config: Config) -> Result<Router, &'static str> {
         || origin.query().is_some()
         || origin.fragment().is_some()
     {
-        return Err("invalid_origin");
+        return Err(ApplicationError::InvalidOrigin);
     }
     if !identifier(&config.connection_ref) || config.resources.len() > 8 {
-        return Err("invalid_scope");
+        return Err(ApplicationError::InvalidScope);
     }
     let mut refs = std::collections::HashSet::new();
     for r in &config.resources {
@@ -98,7 +149,7 @@ pub fn application(config: Config) -> Result<Router, &'static str> {
             || !refs.insert(r.resource_ref.clone())
             || r.fields.len() > 32
         {
-            return Err("invalid_scope");
+            return Err(ApplicationError::InvalidScope);
         }
         let mut names = std::collections::HashSet::new();
         for f in &r.fields {
@@ -107,29 +158,31 @@ pub fn application(config: Config) -> Result<Router, &'static str> {
                 || !refs.insert(f.field_ref.clone())
                 || !names.insert(&f.name)
             {
-                return Err("invalid_scope");
+                return Err(ApplicationError::InvalidScope);
             }
         }
     }
     let identity_key = match &config.identity_key_env {
-        Some(key) => {
-            Some(SecretString::from(std::env::var(key).map_err(|_| "missing_identity_key")?))
-        },
+        Some(key) => Some(SecretString::from(
+            std::env::var(key).map_err(|_| ApplicationError::MissingIdentityKey)?,
+        )),
         None => None,
     };
     if (config.resources.is_empty() || config.script_adapter_path.is_some())
         && !identity_key.as_ref().is_some_and(|k| k.expose_secret().len() >= 32)
     {
         return Err(if config.script_adapter_path.is_some() {
-            "script_requires_identity_key"
+            ApplicationError::ScriptRequiresIdentityKey
         } else {
-            "catalog_requires_identity_key"
+            ApplicationError::CatalogRequiresIdentityKey
         });
     }
-    let token =
-        SecretString::from(std::env::var(&config.api_token_env).map_err(|_| "missing_api_token")?);
+    let token = SecretString::from(
+        std::env::var(&config.api_token_env).map_err(|_| ApplicationError::MissingApiToken)?,
+    );
     let credential = SecretString::from(
-        std::env::var(&config.credential_env).map_err(|_| "missing_provider_credential")?,
+        std::env::var(&config.credential_env)
+            .map_err(|_| ApplicationError::MissingProviderCredential)?,
     );
     if token.expose_secret().len() < 32
         || credential.expose_secret().is_empty()
@@ -143,27 +196,29 @@ pub fn application(config: Config) -> Result<Router, &'static str> {
                 || key.expose_secret() == credential.expose_secret()
         })
     {
-        return Err("invalid_credentials");
+        return Err(ApplicationError::InvalidCredentials);
     }
     reqwest::header::HeaderValue::from_str(credential.expose_secret())
-        .map_err(|_| "invalid_credentials")?;
+        .map_err(|_| ApplicationError::InvalidCredentials)?;
     let mut builder = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(5))
         .connect_timeout(Duration::from_secs(3));
     if let Some(path) = &config.ca_cert_path {
-        let pem = std::fs::read(path).map_err(|_| "invalid_ca")?;
-        let cert = reqwest::Certificate::from_pem(&pem).map_err(|_| "invalid_ca")?;
+        let pem = std::fs::read(path).map_err(|_| ApplicationError::InvalidCa)?;
+        let cert = reqwest::Certificate::from_pem(&pem).map_err(|_| ApplicationError::InvalidCa)?;
         builder = builder.add_root_certificate(cert);
     }
-    let client = builder.build().map_err(|_| "client_configuration_failed")?;
-    let adapter = wasm::Adapter::load(config.adapter_path.as_deref())?;
+    let client = builder.build().map_err(|_| ApplicationError::ClientConfiguration)?;
+    let adapter =
+        wasm::Adapter::load(config.adapter_path.as_deref()).map_err(ApplicationError::Adapter)?;
     let script = config
         .script_adapter_path
         .as_deref()
         .map(script::ScriptAdapter::load)
-        .transpose()?;
+        .transpose()
+        .map_err(ApplicationError::ScriptAdapter)?;
     let state = Arc::new(Runtime {
         adapter,
         script,
@@ -493,7 +548,7 @@ async fn read(
 /// Serve only the loopback HTTP control plane; remote clients require an authenticated TLS proxy.
 pub async fn serve(config: Config) -> Result<(), &'static str> {
     let address = config.listen;
-    let app = application(config)?;
+    let app = application(config).map_err(|error| error.code())?;
     let listener = tokio::net::TcpListener::bind(address).await.map_err(|_| "listen_failed")?;
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
     let server = axum::serve(listener, app).with_graceful_shutdown(async {
@@ -552,26 +607,29 @@ mod tests {
             "https://example.com/?x=y",
             "https://example.com/#private",
         ] {
-            assert!(matches!(application(test_config(origin)), Err("invalid_origin")));
+            assert!(matches!(
+                application(test_config(origin)),
+                Err(ApplicationError::InvalidOrigin)
+            ));
         }
     }
     #[test]
     fn refuses_non_loopback_control_plane() {
         let mut config = test_config("https://example.com");
         config.listen = "0.0.0.0:8091".parse().unwrap();
-        assert!(matches!(application(config), Err("listen_must_be_loopback")));
+        assert!(matches!(application(config), Err(ApplicationError::ListenMustBeLoopback)));
     }
     #[test]
     fn rejects_scope_injection_and_alias_collision() {
         let mut config = test_config("https://example.com");
         config.resources[0].table = "task^ORactive=true".into();
-        assert!(matches!(application(config), Err("invalid_scope")));
+        assert!(matches!(application(config), Err(ApplicationError::InvalidScope)));
         let mut config = test_config("https://example.com");
         config.resources[0].fields.push(Field {
             field_ref: "resource_01".into(),
             name: "state".into(),
         });
-        assert!(matches!(application(config), Err("invalid_scope")));
+        assert!(matches!(application(config), Err(ApplicationError::InvalidScope)));
     }
     #[test]
     fn opaque_ids_are_stable_and_domain_and_connection_scoped() {
