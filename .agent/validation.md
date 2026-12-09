@@ -26,6 +26,7 @@ Runtime acceptance requires Python 3.10 or newer and OpenSSL. Integration accept
 | Hosted integrations | `cargo test --locked -p ipe-integration host --lib`; `node --test tools/integration-host/*.test.cjs`; see [live proof](../docs/integration-host.md) |
 | GitHub contract capture | `cargo test --locked -p ipe-integration github_contract --lib`; see the [live proof and view checks](../docs/github-contract-spike.md#proof-and-next-questions) |
 | Runtime performance | `cargo bench --locked -p ipe-core --features approvals --bench v2_evaluation` |
+| Rust module structure or imports | `scripts/overtruss-gate` |
 
 The `approvals` feature enables the runtime modules in `ipe-core`. Default-feature tests alone do not exercise them. Test both feature configurations when changing feature gates or dependencies.
 
@@ -50,6 +51,35 @@ For documentation-site changes:
 npm ci --prefix docs --ignore-scripts
 make docs-check
 ```
+
+## Structural architecture checks
+
+OverTruss measures the structure of the Rust workspace. The enforced check set
+is listed in [scripts/overtruss-gate](../scripts/overtruss-gate). The
+pre-commit hook and the CI job "Structural checks" run that script. Run it
+before you hand off Rust changes that move modules, add crates, or change
+imports.
+
+The architecture is declared in the root [Cargo.toml](../Cargo.toml) under
+`[workspace.metadata.overtruss]`:
+
+- Layers, outermost first: `adapters` (ipe-server, ipe-integration, and their
+  bins), `runtime` (ipe-core, ipe-parser), and `shared` (ipe-json). Inner
+  layers do not name items of outer layers.
+- Effect limits: `runtime` forbids env, fs, net, process, and terminal effects;
+  it reads the clock for evidence expiry. `shared` forbids all six effects.
+- API vocabulary: `owned-api-types` allows `serde_json` and `axum` in public
+  APIs. Evidence is JSON, and the host mounts on axum.
+
+The unsafe budget baseline lives in `truss/baselines/`. A recorded baseline may
+only shrink.
+
+To run the checks yourself, install `overtruss-rust` (see the
+[OverTruss README](https://github.com/jrepp/overtruss#readme)) and the
+`rust-src` component, then run `overtruss-rust audit` for the full inventory.
+Some codes carry recorded debt that the tool cannot baseline yet; the gate
+script lists them with reasons. Do not add a code to the gate until its
+findings reach zero and `overtruss-rust check <code>` passes.
 
 See the [Makefile](../Makefile) and the [runtime](../.github/workflows/runtime-data.yml), [integration](../.github/workflows/integration.yml), and [general CI](../.github/workflows/ci.yml) workflows for exact automation. `justfile` delegates to Make. Run `make repo-check` after changing repository structure or contributor entry points.
 

@@ -299,11 +299,43 @@ jobs:
       - name: Check minimal versions
         run: ./.github/scripts/check-minimal-versions.sh
 
+  overtruss:
+    name: Structural checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          # overtruss-rust resolves the workspace against standard library sources.
+          components: rust-src
+
+      # Pinned to the release this gate was validated with. When bumping, review
+      # the new check results and the exclusion notes in scripts/overtruss-gate.
+      - name: Install overtruss-rust
+        env:
+          OVERTRUSS_VERSION: v0.1.0-rc.3
+          ASSET: overtruss-rust-x86_64-unknown-linux-gnu.tar.gz
+        run: |
+          set -euo pipefail
+          base="https://github.com/jrepp/overtruss/releases/download/${OVERTRUSS_VERSION}"
+          curl --fail --silent --show-error --location --max-time 300 "${base}/${ASSET}" -o "$RUNNER_TEMP/$ASSET"
+          curl --fail --silent --show-error --location --max-time 60 "${base}/SHA256SUMS" -o "$RUNNER_TEMP/SHA256SUMS"
+          (cd "$RUNNER_TEMP" && sha256sum --ignore-missing -c SHA256SUMS)
+          tar -xzf "$RUNNER_TEMP/$ASSET" -C "$RUNNER_TEMP" overtruss-rust
+          "$RUNNER_TEMP/overtruss-rust" version
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Run structural checks
+        run: scripts/overtruss-gate
+
   queue-gate:
     name: CI gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [fmt, clippy, test, test-pr, test-default-features, build-release, check-docs, minimal-versions]
+    needs: [fmt, clippy, test, test-pr, test-default-features, build-release, check-docs, minimal-versions, overtruss]
     if: ${{ !cancelled() }}
     permissions:
       contents: read

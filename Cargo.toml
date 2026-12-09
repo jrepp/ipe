@@ -64,6 +64,44 @@ regex = "1.5.5"
 libc = "0.2"
 
 
+# The declared architecture, outermost layer first. `overtruss-rust check
+# rust.architecture.layered-imports` holds imports to it: inner layers do not
+# name items of outer layers. The boundaries match .agent/repository.md.
+# Placeholder crates sit in the layer that matches their documented role;
+# revisit their placement when implementation starts.
+[[workspace.metadata.overtruss.architecture.layers]]
+name = "adapters"
+units = [
+    "ipe_server",
+    "ipe_integration",
+    # bin targets of ipe-integration are separate crate roots
+    "github_contract",
+    "integration_toolkit",
+    "ipe_control",
+    "ipe_web",
+    "ipe_wasm",
+    "ipe_ffi",
+]
+
+[[workspace.metadata.overtruss.architecture.layers]]
+name = "runtime"
+units = ["ipe_core", "ipe_parser"]
+# The runtime core reads the clock for evidence expiry (jiff); it reaches no
+# other effect. jiff is not in the built-in effects table, so clock reads are
+# not machine-detected; do not add other effects to this layer.
+forbid-effects = ["env", "fs", "net", "process", "terminal"]
+
+[[workspace.metadata.overtruss.architecture.layers]]
+name = "shared"
+units = ["ipe_json"]
+forbid-effects = ["clock", "env", "fs", "net", "process", "terminal"]
+
+# IPE exposes its evidence vocabulary through its public APIs: JSON values are
+# the shape of every fact, policy input, and captured observation, and the
+# integration host mounts on axum. These are deliberate, not leakage.
+[workspace.metadata.overtruss.owned-api-types]
+allow = ["serde_json", "axum"]
+
 [profile.release]
 opt-level = 3
 lto = "fat"
