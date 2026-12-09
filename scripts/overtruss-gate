@@ -10,7 +10,6 @@
 # gate until their recorded debt is fixed or the tool grows an allowance.
 #   rust.reachability.unreachable-code      5 rmcp #[tool_router] macro false
 #                                           positives, 2 dead relationship fns
-#   rust.concurrency.no-blocking-in-async   10 async fns reaching blocking I/O
 # Run `overtruss-rust audit` for the current inventory. Promote a code into the
 # gate once its findings reach zero and `overtruss-rust check <code>` passes.
 set -euo pipefail
@@ -32,4 +31,5 @@ exec overtruss-rust check \
   rust.reachability.public-items-have-outside-users \
   rust.concurrency.owned-tasks \
   rust.concurrency.consistent-lock-order \
+  rust.concurrency.no-blocking-in-async \
   --manifest-path Cargo.toml
