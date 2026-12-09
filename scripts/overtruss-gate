@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Structural architecture gate for the Rust workspace, measured by OverTruss.
+#
+# Run by the pre-commit hook (.pre-commit-config.yaml) and by CI
+# (.github/workflows/ci.yml, job "overtruss"). The enforced code set is clean
+# now, or made clean by a declaration in Cargo.toml
+# ([workspace.metadata.overtruss]) or a recorded baseline in truss/baselines/.
+#
+# Not enforced yet: overtruss-rust cannot baseline these codes, so they cannot
+# gate until their recorded debt is fixed or the tool grows an allowance.
+#   rust.architecture.acyclic-modules       1 cycle; fixed by PR #91, pending merge
+#   rust.reachability.unreachable-code      5 rmcp #[tool_router] macro false
+#                                           positives, 2 dead relationship fns
+#   rust.errors.typed-api-errors            3 Result<_, String> APIs
+#   rust.concurrency.no-blocking-in-async   10 async fns reaching blocking I/O
+# Run `overtruss-rust audit` for the current inventory. Promote a code into the
+# gate once its findings reach zero and `overtruss-rust check <code>` passes.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+exec overtruss-rust check \
+  rust.workspace.path-dependencies-are-members \
+  rust.workspace.registry-dependencies-have-version-constraints \
+  rust.workspace.git-dependencies-pin-commits \
+  rust.architecture.declared-layers \
+  rust.architecture.layered-imports \
+  rust.architecture.effect-free-layers \
+  rust.architecture.unsafe-in-declared-layers \
+  rust.architecture.owned-api-types \
+  rust.security.unsafe-budget \
+  rust.reachability.public-items-have-outside-users \
+  rust.concurrency.owned-tasks \
+  rust.concurrency.consistent-lock-order \
+  --manifest-path Cargo.toml

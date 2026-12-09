@@ -39,6 +39,16 @@ repos:
         files: '(^|/)(Cargo\.(toml|lock)|[^/]+\.rs)$'
         pass_filenames: false
 
+      # OverTruss structural checks: the enforced code set in
+      # scripts/overtruss-gate must stay clean against the layer declarations
+      # in Cargo.toml and the baselines in truss/baselines/.
+      - id: overtruss-gate
+        name: overtruss-rust structural checks
+        entry: scripts/overtruss-gate
+        language: system
+        files: '(^|/)(Cargo\.(toml|lock)|[^/]+\.rs)$|^truss/|^scripts/overtruss-gate$'
+        pass_filenames: false
+
       - id: commit-msg-guidance
         name: conventional commit + no branding (core-prompt.md)
         entry: scripts/check-commit-msg

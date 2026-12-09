@@ -1,0 +1,4 @@
+# rust.security.unsafe-budget: Unsafe code stays within each crate's recorded budget
+# Production code of a workspace member writes no `unsafe` block, function, implementation or trait beyond what its crate's baseline allows.
+# Recorded by `overtruss-rust baseline rust.security.unsafe-budget`. This list may only shrink.
+# Format: <count> <key> or quoted <count> <JSON double-quoted key>
