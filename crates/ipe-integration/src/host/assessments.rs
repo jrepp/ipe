@@ -1,6 +1,6 @@
 //! Bounded, provider-neutral joins. Caller context selects evidence; it never supplies evidence.
 use super::{
-    broker::digest,
+    digest,
     model::{Claim, ControlId, Entity, Requirement, Resolution},
     Record, Result, Store,
 };

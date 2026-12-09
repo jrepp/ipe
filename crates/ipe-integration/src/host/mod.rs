@@ -7,7 +7,6 @@ mod coverage_explanations;
 mod credentials;
 mod domain;
 mod explanations;
-mod governance;
 mod model;
 mod outcomes;
 mod revisions;
@@ -23,6 +22,7 @@ use broker::{Broker, Metrics};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs::{File, OpenOptions},
@@ -38,6 +38,16 @@ use std::{
 use subtle::ConstantTimeEq;
 use tokio::sync::{Mutex, Semaphore};
 use tokio::task::JoinSet;
+
+fn digest(bytes: &[u8]) -> String {
+    format!("sha256:{:x}", Sha256::digest(bytes))
+}
+
+fn name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
 
 type Result<T> = std::result::Result<T, &'static str>;
 type ApiError = (StatusCode, Json<Value>);
@@ -295,7 +305,7 @@ impl Host {
         }
         let mut adapters = HashMap::new();
         for (id, installed) in &mut store.integrations {
-            if !broker::name(id) {
+            if !name(id) {
                 return Err("state_invalid");
             }
             validate(&installed.package, &broker)?;
@@ -425,7 +435,7 @@ impl Host {
             .with_state(self.clone())
     }
     fn monitor_cookie(&self) -> String {
-        broker::digest(format!("ipe-monitor:{}", self.token.expose_secret()).as_bytes())
+        digest(format!("ipe-monitor:{}", self.token.expose_secret()).as_bytes())
             .trim_start_matches("sha256:")
             .to_owned()
     }
@@ -457,7 +467,7 @@ impl Host {
         Ok(())
     }
     async fn install(&self, id: &str, package: Installation) -> Result<String> {
-        if !broker::name(id) {
+        if !name(id) {
             return Err("invalid_integration_id");
         }
         validate(&package, &self.broker)?;
@@ -724,7 +734,7 @@ impl Host {
                 }
                 match self.broker.read(&request.operation, &request.params, metrics).await {
                     Ok(data) => {
-                        let receipt = broker::digest(
+                        let receipt = digest(
                             serde_json::to_string(&json!([
                                 id,
                                 run_id,
@@ -820,7 +830,7 @@ impl Host {
                     .and_then(|bytes| {
                         revisions.capture(
                             &installed.package,
-                            &broker::digest(&bytes),
+                            &digest(&bytes),
                             &next,
                             &scopes,
                             run_id,
@@ -1199,7 +1209,7 @@ async fn revision_list(
         .iter()
         .filter_map(|name| host.broker.operations.get(name))
         .collect::<Vec<_>>();
-    let native_digest = broker::digest(
+    let native_digest = digest(
         &serde_json::to_vec(&operations)
             .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "revision_invalid"))?,
     );

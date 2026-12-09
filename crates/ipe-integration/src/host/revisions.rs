@@ -1,5 +1,5 @@
 //! Immutable review catalogs. Acceptance never activates enforcement or renews facts.
-use super::{broker, coverage::VerifiedScope, model::Entity, Installation, Record, Result};
+use super::{coverage::VerifiedScope, model::Entity, Installation, Record, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +48,7 @@ impl Archive {
             .collect();
         let mut identities:Vec<Value> = records.iter().map(|r|json!({"model":r.model,"adapter_digest":r.adapter_digest,"sources":r.source_evidence.iter().map(|e| &e["source_digest"]).collect::<Vec<_>>()})).collect();
         identities.sort_by_cached_key(Value::to_string);
-        let id=broker::digest(&serde_json::to_vec(&json!({"schema":1,"sdk_version":crate::script::SDK_VERSION,"package":package,"native_operations_digest":native_operations_digest,"records":identities,"coverage":coverage.iter().map(|c|json!({"scope":c.scope,"kind":c.kind,"source":c.source,"members":c.members})).collect::<Vec<_>>()})).map_err(|_| "revision_invalid")?);
+        let id=super::digest(&serde_json::to_vec(&json!({"schema":1,"sdk_version":crate::script::SDK_VERSION,"package":package,"native_operations_digest":native_operations_digest,"records":identities,"coverage":coverage.iter().map(|c|json!({"scope":c.scope,"kind":c.kind,"source":c.source,"members":c.members})).collect::<Vec<_>>()})).map_err(|_| "revision_invalid")?);
         if self.revisions.iter().any(|r| r.id == id) {
             self.candidate = Some(id);
             return Ok(());

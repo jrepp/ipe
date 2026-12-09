@@ -1,7 +1,6 @@
 //! Bounded relationship projection for one retained integration run.
 use super::{
-    governance::GovernanceRecord,
-    model::{Entity, Model},
+    model::{Entity, GovernanceRecord, Model},
     Record, Run,
 };
 use serde_json::{json, Value};
