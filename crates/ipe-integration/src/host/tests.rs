@@ -242,7 +242,7 @@ async fn durable_state_has_one_writer_and_interrupted_runs_are_not_success() {
             progress: Vec::new(),
             trace: None,
         });
-        persist(&dir.path().join("state"), &store).unwrap();
+        persist(&dir.path().join("state"), &store).await.unwrap();
     }
     drop(host);
     let restored = Host::new(config(dir.path(), &origin)).await.unwrap();
@@ -506,7 +506,7 @@ async fn legacy_outcomes_remain_exportable_without_inflating_typed_execution_cou
                 change.model = None;
             }
         }
-        persist(&dir.path().join("state"), &store).unwrap();
+        persist(&dir.path().join("state"), &store).await.unwrap();
     }
     host.stop().await;
     drop(host);
@@ -764,19 +764,19 @@ async fn review_accept_and_restore_persist_without_renewing_facts_or_replacing_c
     provider.abort();
 }
 
-#[test]
-fn state_file_creation_and_replacement_round_trip() {
+#[tokio::test]
+async fn state_file_creation_and_replacement_round_trip() {
     let dir = tempfile::tempdir().unwrap();
     let mut state = Store {
         next_run: u64::MAX,
         integrations: BTreeMap::new(),
     };
-    persist(dir.path(), &state).unwrap();
+    persist(dir.path(), &state).await.unwrap();
     let first: Store =
         serde_json::from_slice(&std::fs::read(dir.path().join("state.json")).unwrap()).unwrap();
     assert_eq!(first.next_run, u64::MAX);
     state.next_run = 1;
-    persist(dir.path(), &state).unwrap();
+    persist(dir.path(), &state).await.unwrap();
     let replaced: Store =
         serde_json::from_slice(&std::fs::read(dir.path().join("state.json")).unwrap()).unwrap();
     assert_eq!(replaced.next_run, 1);
