@@ -8,7 +8,6 @@
 #
 # Not enforced yet: overtruss-rust cannot baseline these codes, so they cannot
 # gate until their recorded debt is fixed or the tool grows an allowance.
-#   rust.architecture.acyclic-modules       1 cycle; fixed by PR #91, pending merge
 #   rust.reachability.unreachable-code      5 rmcp #[tool_router] macro false
 #                                           positives, 2 dead relationship fns
 #   rust.errors.typed-api-errors            3 Result<_, String> APIs
@@ -25,6 +24,7 @@ exec overtruss-rust check \
   rust.workspace.git-dependencies-pin-commits \
   rust.architecture.declared-layers \
   rust.architecture.layered-imports \
+  rust.architecture.acyclic-modules \
   rust.architecture.effect-free-layers \
   rust.architecture.unsafe-in-declared-layers \
   rust.architecture.owned-api-types \
