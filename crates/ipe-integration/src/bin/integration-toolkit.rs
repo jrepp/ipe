@@ -338,7 +338,7 @@ fn emit(output: &mut impl Write, value: &Value) -> io::Result<()> {
     writeln!(output, "{value}")?;
     output.flush()
 }
-async fn mcp(client: Client) -> i32 {
+async fn mcp(toolkit: Toolkit) -> i32 {
     let failed = Arc::new(AtomicBool::new(false));
     let transport = StrictStdio {
         raw: Vec::new(),
@@ -347,7 +347,7 @@ async fn mcp(client: Client) -> i32 {
         failed: failed.clone(),
         pending: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
     };
-    match Toolkit::new(client).serve(transport).await {
+    match toolkit.serve(transport).await {
         Ok(service) => {
             if service.waiting().await.is_err() {
                 return 1;
@@ -443,22 +443,40 @@ async fn run() -> ExitCode {
     let token = SecretString::from(std::env::var(&args.token_env).unwrap_or_default());
     let is_mcp = matches!(args.command, Operation::Mcp);
     let result = match Client::new(&args.url, token) {
-        Ok(client) => match args.command {
-            Operation::Mcp => return ExitCode::from(mcp(client).await as u8),
-            Operation::Capabilities => client.call("capabilities", None).await,
-            Operation::Check { connection_ref } => {
-                client.call("check", Some(&connection_ref)).await
-            },
-            Operation::Run { connection_ref } => client.call("run", Some(&connection_ref)).await,
-            Operation::Discover { connection_ref } => {
-                client.call("discover", Some(&connection_ref)).await
-            },
+        Ok(client) => {
+            // The CLI and the MCP server share one implementation: the CLI calls
+            // the same tools the server exposes, so both surfaces stay in step.
+            let toolkit = Toolkit::new(client);
+            match args.command {
+                Operation::Mcp => return ExitCode::from(mcp(toolkit).await as u8),
+                Operation::Capabilities => {
+                    toolkit.integration_capabilities(Parameters(EmptyArguments {})).await
+                },
+                Operation::Check { connection_ref } => {
+                    toolkit
+                        .integration_check_connection(Parameters(ConnectionArguments {
+                            connection_ref,
+                        }))
+                        .await
+                },
+                Operation::Discover { connection_ref } => {
+                    toolkit
+                        .integration_discover(Parameters(ConnectionArguments { connection_ref }))
+                        .await
+                },
+                Operation::Run { connection_ref } => {
+                    toolkit
+                        .integration_run_adapter(Parameters(ConnectionArguments { connection_ref }))
+                        .await
+                },
+            }
         },
-        Err(code) => Err(code),
+        Err(code) => CallToolResult::structured_error(json!({"error":{"code":code}})),
     };
-    let (value, status) = match result {
-        Ok(data) => (data, ExitCode::SUCCESS),
-        Err(code) => (json!({"error":{"code":code}}), ExitCode::FAILURE),
+    let (value, status) = match result.structured_content {
+        Some(value) if result.is_error == Some(true) => (value, ExitCode::FAILURE),
+        Some(value) => (value, ExitCode::SUCCESS),
+        None => (json!({"error":{"code":"tool_result_missing"}}), ExitCode::FAILURE),
     };
     if is_mcp {
         let _ = emit(&mut io::stderr(), &value);
