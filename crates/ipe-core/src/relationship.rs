@@ -219,18 +219,6 @@ impl Relationship {
             self.object
         )
     }
-
-    /// Generate forward index key (subject -> relations)
-    #[allow(dead_code)]
-    fn forward_index_key(&self) -> String {
-        format!("rel_fwd:{}:{}:{}", self.scope.encode(), self.subject, self.relation)
-    }
-
-    /// Generate reverse index key (object <- relations)
-    #[allow(dead_code)]
-    fn reverse_index_key(&self) -> String {
-        format!("rel_rev:{}:{}:{}", self.scope.encode(), self.object, self.relation)
-    }
 }
 
 /// Query for checking multiple relationships in a batch

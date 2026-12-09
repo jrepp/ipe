@@ -6,12 +6,10 @@
 # now, or made clean by a declaration in Cargo.toml
 # ([workspace.metadata.overtruss]) or a recorded baseline in truss/baselines/.
 #
-# Not enforced yet: overtruss-rust cannot baseline these codes, so they cannot
-# gate until their recorded debt is fixed or the tool grows an allowance.
-#   rust.reachability.unreachable-code      5 rmcp #[tool_router] macro false
-#                                           positives, 2 dead relationship fns
-# Run `overtruss-rust audit` for the current inventory. Promote a code into the
-# gate once its findings reach zero and `overtruss-rust check <code>` passes.
+# Every code the tool measures is enforced: the findings are gone, so the gate
+# fails on the first regression. Run `overtruss-rust audit` for the current
+# inventory. Promote a code into the gate once its findings reach zero and
+# `overtruss-rust check <code>` passes.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -28,6 +26,7 @@ exec overtruss-rust check \
   rust.architecture.owned-api-types \
   rust.security.unsafe-budget \
   rust.errors.typed-api-errors \
+  rust.reachability.unreachable-code \
   rust.reachability.public-items-have-outside-users \
   rust.concurrency.owned-tasks \
   rust.concurrency.consistent-lock-order \
