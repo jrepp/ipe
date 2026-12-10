@@ -316,7 +316,7 @@ jobs:
       # the new check results and the exclusion notes in scripts/overtruss-gate.
       - name: Install overtruss-rust
         env:
-          OVERTRUSS_VERSION: v0.1.0-rc.3
+          OVERTRUSS_VERSION: v0.1.0-rc.4
           ASSET: overtruss-rust-x86_64-unknown-linux-gnu.tar.gz
         run: |
           set -euo pipefail
