@@ -64,7 +64,7 @@ pub(crate) fn parse_yaml_located(source: &str) -> Result<(Value, Value)> {
                     if object.contains_key(&key) {
                         return Err("yaml_duplicate_key");
                     }
-                    let child = format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1"));
+                    let child = format!("{pointer}/{}", jsonptr::Token::new(&key).encoded());
                     object.insert(key, node(parser, depth + 1, nodes, &child, locations)?);
                 }
                 Ok(Value::Object(object))

@@ -17,15 +17,14 @@ tokio-util = { version = "0.7.19", features = ["rt"] }
 ipe-core = { path = "../ipe-core", features = ["approvals"] }
 
 axum = { workspace = true }
+clap = { workspace = true }
 tokio = { workspace = true }
-tower = { workspace = true }
-tower-http = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-prometheus = { workspace = true }
 jiff = { workspace = true }
+prometheus-client = "0.26"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 subtle = "2.6"
 # Version floor: rustix 0.38.0 (the -Zminimal-versions pick via the

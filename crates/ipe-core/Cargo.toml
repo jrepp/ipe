@@ -9,12 +9,12 @@ license.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-anyhow = { workspace = true }
 arc-swap = { workspace = true }
 parking_lot = { workspace = true }
 
 jiff = { workspace = true }
-tracing = { workspace = true }
+jsonptr = { workspace = true }
+petgraph = { version = "0.8", default-features = false, features = ["std"] }
 
 # Approval storage (optional feature)
 rocksdb = { workspace = true, optional = true }

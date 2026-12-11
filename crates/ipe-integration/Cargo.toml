@@ -9,8 +9,14 @@ description = "Bounded native integration discovery workload"
 
 [dependencies]
 ipe-json = { path = "../ipe-json" }
-clap = { version = "4.6.7", default-features = false, features = ["std", "derive", "env", "help", "usage"] }
+backon = "1.6"
+clap = { workspace = true }
+cookie = "0.18"
+httpdate = "1"
+jsonptr = { workspace = true }
+parse_link_header = "0.4"
 secrecy = "0.10.3"
+tempfile = "3"
 axum.workspace = true
 tokio.workspace = true
 serde.workspace = true
@@ -40,4 +46,3 @@ wat = "1"
 jiff = { workspace = true }
 rmcp = { version = "3.11.0", default-features = false, features = ["client"] }
 wat = "1"
-tempfile = "3"

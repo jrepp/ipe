@@ -23,15 +23,19 @@ use ipe_core::{
         DEFAULT_MAX_EDGES,
     },
 };
+use prometheus_client::{
+    encoding::{text::encode, EncodeLabelSet},
+    metrics::{counter::Counter, family::Family, gauge::Gauge},
+    registry::Registry,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::VecDeque,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
     },
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub const DEFAULT_SINK_CAPACITY: usize = 1024;
@@ -81,25 +85,70 @@ pub struct SinkEvent {
     pub evidence_deadline: Option<i64>,
 }
 
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct DecisionLabels {
+    mode: String,
+    decision: String,
+}
+
 struct SinkBuffer {
     capacity: usize,
     next_seq: u64,
     dropped_total: u64,
-    requests_total: u64,
-    edges_recorded_total: u64,
-    decisions_total: BTreeMap<(String, String), u64>,
+    registry: Registry,
+    requests_total: Counter,
+    edges_recorded_total: Counter,
+    sink_buffer_len: Gauge,
+    sink_dropped_total: Counter,
+    decisions_total: Family<DecisionLabels, Counter>,
     events: VecDeque<SinkEvent>,
 }
 
 impl SinkBuffer {
     fn new(capacity: usize) -> Self {
+        let mut registry = Registry::default();
+        let requests_total = Counter::default();
+        let edges_recorded_total = Counter::default();
+        let sink_buffer_len = Gauge::default();
+        let sink_dropped_total = Counter::default();
+        let decisions_total = Family::<DecisionLabels, Counter>::default();
+
+        registry.register(
+            "ipe_l7_requests",
+            "Total L7 requests processed.",
+            requests_total.clone(),
+        );
+        registry.register(
+            "ipe_l7_edges_recorded",
+            "Total L7 edges appended to temporal adjacency.",
+            edges_recorded_total.clone(),
+        );
+        registry.register(
+            "ipe_l7_sink_buffer_len",
+            "Current number of events buffered in the fact sink.",
+            sink_buffer_len.clone(),
+        );
+        registry.register(
+            "ipe_l7_sink_dropped",
+            "Total sink events evicted due to fixed buffer capacity.",
+            sink_dropped_total.clone(),
+        );
+        registry.register(
+            "ipe_l7_decisions",
+            "Total policy decisions by mode and outcome.",
+            decisions_total.clone(),
+        );
+
         Self {
             capacity: capacity.max(1),
             next_seq: 0,
             dropped_total: 0,
-            requests_total: 0,
-            edges_recorded_total: 0,
-            decisions_total: BTreeMap::new(),
+            registry,
+            requests_total,
+            edges_recorded_total,
+            sink_buffer_len,
+            sink_dropped_total,
+            decisions_total,
             events: VecDeque::with_capacity(capacity.min(1024)),
         }
     }
@@ -117,16 +166,22 @@ impl SinkBuffer {
         evidence_deadline: Option<i64>,
         edge_recorded: bool,
     ) {
-        self.requests_total = self.requests_total.saturating_add(1);
+        self.requests_total.inc();
         if edge_recorded {
-            self.edges_recorded_total = self.edges_recorded_total.saturating_add(1);
+            self.edges_recorded_total.inc();
         }
-        *self.decisions_total.entry((mode.to_owned(), decision.to_owned())).or_insert(0) += 1;
+        self.decisions_total
+            .get_or_create(&DecisionLabels {
+                mode: mode.to_owned(),
+                decision: decision.to_owned(),
+            })
+            .inc();
 
         self.next_seq = self.next_seq.saturating_add(1);
         if self.events.len() >= self.capacity {
             self.events.pop_front();
             self.dropped_total = self.dropped_total.saturating_add(1);
+            self.sink_dropped_total.inc();
         }
         self.events.push_back(SinkEvent {
             seq: self.next_seq,
@@ -139,6 +194,7 @@ impl SinkBuffer {
             decision: decision.to_owned(),
             evidence_deadline,
         });
+        self.sink_buffer_len.set(i64::try_from(self.events.len()).unwrap_or(i64::MAX));
     }
 
     fn scrape_since(&self, since_seq: u64) -> Vec<SinkEvent> {
@@ -147,33 +203,7 @@ impl SinkBuffer {
 
     fn render_prometheus(&self) -> String {
         let mut out = String::new();
-        out.push_str("# HELP ipe_l7_requests_total Total L7 requests processed.\n");
-        out.push_str("# TYPE ipe_l7_requests_total counter\n");
-        out.push_str(&format!("ipe_l7_requests_total {}\n", self.requests_total));
-
-        out.push_str(
-            "# HELP ipe_l7_edges_recorded_total Total L7 edges appended to temporal adjacency.\n",
-        );
-        out.push_str("# TYPE ipe_l7_edges_recorded_total counter\n");
-        out.push_str(&format!("ipe_l7_edges_recorded_total {}\n", self.edges_recorded_total));
-
-        out.push_str(
-            "# HELP ipe_l7_sink_buffer_len Current number of events buffered in the fact sink.\n",
-        );
-        out.push_str("# TYPE ipe_l7_sink_buffer_len gauge\n");
-        out.push_str(&format!("ipe_l7_sink_buffer_len {}\n", self.events.len()));
-
-        out.push_str("# HELP ipe_l7_sink_dropped_total Total sink events evicted due to fixed buffer capacity.\n");
-        out.push_str("# TYPE ipe_l7_sink_dropped_total counter\n");
-        out.push_str(&format!("ipe_l7_sink_dropped_total {}\n", self.dropped_total));
-
-        out.push_str("# HELP ipe_l7_decisions_total Total policy decisions by mode and outcome.\n");
-        out.push_str("# TYPE ipe_l7_decisions_total counter\n");
-        for ((mode, decision), count) in &self.decisions_total {
-            out.push_str(&format!(
-                "ipe_l7_decisions_total{{mode=\"{mode}\",decision=\"{decision}\"}} {count}\n"
-            ));
-        }
+        let _ = encode(&mut out, &self.registry);
         out
     }
 }
@@ -251,9 +281,7 @@ impl L7EdgeAdapter {
 }
 
 fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    jiff::Timestamp::now().as_second()
 }
 
 async fn l7_check(

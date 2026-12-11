@@ -1,64 +1,63 @@
-# Stage 1: Build the IPE policy engine
-# bincode-next requires Rust 1.90 or newer.
-FROM rust:1.95.0-bookworm AS builder
+# Stage 1: Build the v2 IPE runtime and integration control-plane binaries
+# and assemble a minimal scratch rootfs with ONLY the exact dynamic linker,
+# C/C++ runtime libraries, CA bundle, and non-root writable directories.
+FROM rust:1-slim AS builder
 
-# Install build dependencies
-RUN apt-get update && apt-get install -y \
-    pkg-config \
-    libclang-dev \
-    llvm-dev \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
     cmake \
+    libclang-dev \
+    pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Copy Cargo files first for dependency caching
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY vendor ./vendor
+COPY tools/integration-host ./tools/integration-host
+COPY tools/github-contract ./tools/github-contract
+COPY licenses ./licenses
 
-# Build release binary (only ipe-server)
-RUN cargo build --locked --release --package ipe-server
+RUN cargo build --locked --release \
+    --package ipe-server --bin ipe-server \
+    --package ipe-integration --bin ipe-integration
 
-# Stage 2: Runtime image
-FROM debian:bookworm-slim
+# Assemble minimal rootfs for FROM scratch (zero shell, zero apt, zero curl)
+RUN set -eux; \
+    ROOTFS=/rootfs; \
+    mkdir -p \
+      "${ROOTFS}/usr/local/bin" \
+      "${ROOTFS}/usr/share/licenses/ipe" \
+      "${ROOTFS}/etc/ssl/certs" \
+      "${ROOTFS}/etc/ipe" \
+      "${ROOTFS}/var/lib/ipe" \
+      "${ROOTFS}/var/lib/ipe-control-plane" \
+      "${ROOTFS}/tmp"; \
+    cp /app/target/release/ipe-server "${ROOTFS}/usr/local/bin/ipe-server"; \
+    cp /app/target/release/ipe-integration "${ROOTFS}/usr/local/bin/ipe-integration"; \
+    strip "${ROOTFS}/usr/local/bin/ipe-server" "${ROOTFS}/usr/local/bin/ipe-integration"; \
+    cp -r /app/licenses/. "${ROOTFS}/usr/share/licenses/ipe/"; \
+    cp /etc/ssl/certs/ca-certificates.crt "${ROOTFS}/etc/ssl/certs/ca-certificates.crt"; \
+    printf 'ipe:x:1000:1000:IPE:/:/sbin/nologin\n' > "${ROOTFS}/etc/passwd"; \
+    printf 'ipe:x:1000:\n' > "${ROOTFS}/etc/group"; \
+    for bin in "${ROOTFS}/usr/local/bin/ipe-server" "${ROOTFS}/usr/local/bin/ipe-integration"; do \
+      ldd "${bin}" | awk '/=> \// {print $3} /^\s*\// {print $1}' | while read -r lib; do \
+        [ -e "${lib}" ] && mkdir -p "${ROOTFS}$(dirname "${lib}")" && cp -L "${lib}" "${ROOTFS}${lib}"; \
+      done; \
+    done; \
+    chown -R 1000:1000 "${ROOTFS}/var/lib/ipe" "${ROOTFS}/var/lib/ipe-control-plane" "${ROOTFS}/etc/ipe" "${ROOTFS}/tmp"; \
+    chmod 700 "${ROOTFS}/var/lib/ipe" "${ROOTFS}/var/lib/ipe-control-plane"
 
-# Install runtime dependencies
-RUN apt-get update && apt-get install -y \
-    ca-certificates \
-    libssl3 \
-    && rm -rf /var/lib/apt/lists/*
+# Stage 2: Minimal FROM scratch image (zero OS packages, zero shell)
+FROM scratch
 
-# Create non-root user
-RUN useradd -r -u 1000 -g nogroup ipe
+COPY --from=builder /rootfs /
 
-# Create directories for sockets and data
-RUN mkdir -p /var/run/ipe /var/lib/ipe /etc/ipe \
-    && chown -R ipe:nogroup /var/run/ipe /var/lib/ipe /etc/ipe
+USER 1000:1000
+WORKDIR /
 
-WORKDIR /app
-
-# Copy server binary from builder
-COPY --from=builder /app/target/release/ipe-server /usr/local/bin/ipe-server
-
-# Include the license for bundled certificate data in distributed images.
-COPY licenses/ /usr/share/licenses/ipe/
-
-# Copy default configuration
-COPY --chown=ipe:nogroup deploy/config/default.toml /etc/ipe/config.toml
-
-# Switch to non-root user
-USER ipe
-
-# Expose ports
-# Data plane TCP port
 EXPOSE 9001
-# Metrics (if enabled via HTTP)
-EXPOSE 9090
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD test -S /var/run/ipe/eval.sock || exit 1
-
-# Default command
 ENTRYPOINT ["/usr/local/bin/ipe-server"]
-CMD ["--config", "/etc/ipe/config.toml"]

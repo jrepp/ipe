@@ -242,14 +242,19 @@ async fn persist(dir: &Path, store: &Store) -> Result<()> {
     }
     let dir = dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        let tmp = dir.join("state.tmp");
-        let mut file = private_file(&tmp)?;
-        file.set_len(0).map_err(|_| "state_write_failed")?;
-        file.write_all(&bytes)
-            .and_then(|_| file.sync_all())
+        let target = dir.join("state.json");
+        if std::fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err("unsafe_state_path");
+        }
+        let mut tmp = tempfile::Builder::new()
+            .prefix(".state.")
+            .suffix(".tmp")
+            .tempfile_in(&dir)
+            .map_err(|_| "state_unavailable")?;
+        tmp.write_all(&bytes)
+            .and_then(|_| tmp.as_file().sync_all())
             .map_err(|_| "state_write_failed")?;
-        drop(file);
-        std::fs::rename(tmp, dir.join("state.json")).map_err(|_| "state_write_failed")?;
+        tmp.persist(&target).map_err(|_| "state_write_failed")?;
         // Unix can sync the directory entry after rename. Windows does not expose
         // directory fsync through File::open; the file itself was synced above.
         #[cfg(unix)]
@@ -492,8 +497,13 @@ impl Host {
         let cookie = headers
             .get("cookie")
             .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(';').find_map(|part| part.trim().strip_prefix("ipe_monitor=")))
-            .unwrap_or("");
+            .and_then(|v| {
+                cookie::Cookie::split_parse(v)
+                    .flatten()
+                    .find(|c| c.name() == "ipe_monitor")
+                    .map(|c| c.value().to_owned())
+            })
+            .unwrap_or_default();
         let monitor = headers.get("x-ipe-monitor").is_some_and(|v| v == "1")
             && self.local_origin(headers)
             && bool::from(cookie.as_bytes().ct_eq(self.monitor_cookie().as_bytes()));
@@ -989,20 +999,31 @@ async fn session(
 }
 fn session_headers(host: &Host) -> std::result::Result<HeaderMap, ApiError> {
     let mut response = HeaderMap::new();
+    let current = cookie::Cookie::build(("ipe_monitor", host.monitor_cookie()))
+        .http_only(true)
+        .same_site(cookie::SameSite::Strict)
+        .path("/")
+        .max_age(cookie::time::Duration::seconds(28800))
+        .build();
+    let legacy = cookie::Cookie::build(("ipe_monitor", ""))
+        .http_only(true)
+        .same_site(cookie::SameSite::Strict)
+        .path("/v1/")
+        .max_age(cookie::time::Duration::ZERO)
+        .build();
     response.insert(
         "set-cookie",
-        format!(
-            "ipe_monitor={}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800",
-            host.monitor_cookie()
-        )
-        .parse()
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "session_failed"))?,
+        current
+            .to_string()
+            .parse()
+            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "session_failed"))?,
     );
     response.append(
         "set-cookie",
-        axum::http::HeaderValue::from_static(
-            "ipe_monitor=; HttpOnly; SameSite=Strict; Path=/v1/; Max-Age=0",
-        ),
+        legacy
+            .to_string()
+            .parse()
+            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "session_failed"))?,
     );
     response.insert("cache-control", axum::http::HeaderValue::from_static("no-store"));
     response.insert("referrer-policy", axum::http::HeaderValue::from_static("no-referrer"));

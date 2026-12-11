@@ -9,8 +9,10 @@
 use crate::runtime_facts::Scope;
 use arc_swap::ArcSwap;
 use parking_lot::Mutex;
+use petgraph::visit::{Bfs, GraphBase, IntoNeighbors, Visitable};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -18,20 +20,6 @@ pub const DEFAULT_MAX_EDGES: usize = 100;
 pub const DEFAULT_MAX_VISITED: usize = 512;
 pub const MAX_LOG_ENTRIES: usize = 100_000;
 const MAX_ID_BYTES: usize = 512;
-
-/// Pluggable storage engine selection for a scoped fact collection.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "engine", rename_all = "snake_case")]
-pub enum CollectionEngineKind {
-    /// Authoritative, non-evicting key-value store (`FactStore`).
-    #[default]
-    Kv,
-    /// Linear temporal capture with a bounded rolling adjacency list per subject.
-    TemporalAdjacency {
-        #[serde(default = "default_max_edges")]
-        max_edges: usize,
-    },
-}
 
 const fn default_max_edges() -> usize {
     DEFAULT_MAX_EDGES
@@ -158,14 +146,6 @@ impl AdjacencySnapshot {
         self.configs.contains_key(&(scope.clone(), collection.to_owned()))
     }
 
-    pub fn collection_config(
-        &self,
-        scope: &Scope,
-        collection: &str,
-    ) -> Option<&AdjacencyCollectionConfig> {
-        self.configs.get(&(scope.clone(), collection.to_owned()))
-    }
-
     /// Return all unexpired edges for a subject at clock `now`, preserving the
     /// `truncated` marker.
     pub fn subject_edges(
@@ -254,61 +234,121 @@ impl AdjacencySnapshot {
             };
         }
 
-        let mut visited: HashSet<String> = HashSet::new();
-        let mut queue: VecDeque<(String, usize, Option<i64>)> = VecDeque::new();
-        visited.insert(from.to_owned());
-        queue.push_back((from.to_owned(), 0, None));
-        let mut truncated = false;
+        struct SnapshotGraph<'a> {
+            snapshot: &'a AdjacencySnapshot,
+            scope: &'a Scope,
+            collection: &'a str,
+            relation: &'a str,
+            now: i64,
+            max_depth: usize,
+            max_visited: usize,
+            meta: RefCell<HashMap<&'a str, (usize, Option<i64>)>>,
+            truncated: RefCell<bool>,
+            budget_exceeded: RefCell<bool>,
+        }
 
-        while let Some((current, depth, path_deadline)) = queue.pop_front() {
-            if depth >= max_depth {
-                continue;
+        impl<'a> GraphBase for SnapshotGraph<'a> {
+            type NodeId = &'a str;
+            type EdgeId = ();
+        }
+
+        impl<'a> Visitable for SnapshotGraph<'a> {
+            type Map = HashSet<&'a str>;
+            fn visit_map(&self) -> Self::Map {
+                HashSet::new()
             }
-            let key = (scope.clone(), collection.to_owned(), current);
-            let Some(adj) = self.subjects.get(&key) else {
-                continue;
-            };
-            truncated |= adj.truncated;
-
-            for edge in adj.edges.iter().rev() {
-                if edge.expires_at <= now || edge.relation != relation {
-                    continue;
-                }
-                let next_deadline =
-                    Some(path_deadline.map_or(edge.expires_at, |prior| prior.min(edge.expires_at)));
-                if edge.object == to {
-                    return ReachabilityResult {
-                        reachable: true,
-                        hops: Some(depth + 1),
-                        visited: visited.len(),
-                        truncated,
-                        budget_exceeded: false,
-                        earliest_deadline: next_deadline,
-                    };
-                }
-                if !visited.contains(&edge.object) {
-                    if visited.len() >= max_visited {
-                        return ReachabilityResult {
-                            reachable: false,
-                            hops: None,
-                            visited: visited.len(),
-                            truncated,
-                            budget_exceeded: true,
-                            earliest_deadline: None,
-                        };
-                    }
-                    visited.insert(edge.object.clone());
-                    queue.push_back((edge.object.clone(), depth + 1, next_deadline));
-                }
+            fn reset_map(&self, map: &mut Self::Map) {
+                map.clear();
             }
         }
 
+        impl<'a> IntoNeighbors for &SnapshotGraph<'a> {
+            type Neighbors = std::vec::IntoIter<&'a str>;
+            fn neighbors(self, current: Self::NodeId) -> Self::Neighbors {
+                let (depth, path_deadline) =
+                    self.meta.borrow().get(current).copied().unwrap_or((0, None));
+                if depth >= self.max_depth || *self.budget_exceeded.borrow() {
+                    return Vec::new().into_iter();
+                }
+                let key = (self.scope.clone(), self.collection.to_owned(), current.to_owned());
+                let Some(adj) = self.snapshot.subjects.get(&key) else {
+                    return Vec::new().into_iter();
+                };
+                *self.truncated.borrow_mut() |= adj.truncated;
+
+                let mut next = Vec::new();
+                let mut meta = self.meta.borrow_mut();
+                for edge in adj.edges.iter().rev() {
+                    if edge.expires_at <= self.now || edge.relation != self.relation {
+                        continue;
+                    }
+                    let next_deadline = Some(
+                        path_deadline.map_or(edge.expires_at, |prior| prior.min(edge.expires_at)),
+                    );
+                    let target: &'a str = edge.object.as_str();
+                    if !meta.contains_key(target) {
+                        if meta.len() >= self.max_visited {
+                            *self.budget_exceeded.borrow_mut() = true;
+                            break;
+                        }
+                        meta.insert(target, (depth + 1, next_deadline));
+                        next.push(target);
+                    }
+                }
+                next.into_iter()
+            }
+        }
+
+        let mut initial_meta = HashMap::new();
+        initial_meta.insert(from, (0, None));
+        let graph = SnapshotGraph {
+            snapshot: self,
+            scope,
+            collection,
+            relation,
+            now,
+            max_depth,
+            max_visited,
+            meta: RefCell::new(initial_meta),
+            truncated: RefCell::new(false),
+            budget_exceeded: RefCell::new(false),
+        };
+
+        let mut bfs = Bfs::new(&graph, from);
+        while let Some(node) = bfs.next(&graph) {
+            if node == to {
+                let (hops, earliest_deadline) =
+                    graph.meta.borrow().get(node).copied().unwrap_or((0, None));
+                return ReachabilityResult {
+                    reachable: true,
+                    hops: Some(hops),
+                    visited: bfs.discovered.len().saturating_sub(1).max(1),
+                    truncated: *graph.truncated.borrow(),
+                    budget_exceeded: false,
+                    earliest_deadline,
+                };
+            }
+            if *graph.budget_exceeded.borrow() {
+                return ReachabilityResult {
+                    reachable: false,
+                    hops: None,
+                    visited: graph.meta.borrow().len(),
+                    truncated: *graph.truncated.borrow(),
+                    budget_exceeded: true,
+                    earliest_deadline: None,
+                };
+            }
+        }
+
+        let visited = graph.meta.borrow().len();
+        let truncated = *graph.truncated.borrow();
+        let budget_exceeded = *graph.budget_exceeded.borrow();
         ReachabilityResult {
             reachable: false,
             hops: None,
-            visited: visited.len(),
+            visited,
             truncated,
-            budget_exceeded: false,
+            budget_exceeded,
             earliest_deadline: None,
         }
     }
@@ -468,11 +508,6 @@ impl TemporalAdjacencyStore {
     /// Lock-free immutable snapshot for policy evaluation or inspection.
     pub fn snapshot(&self) -> Arc<AdjacencySnapshot> {
         self.published.load_full()
-    }
-
-    /// Copy of the retained linear append-only log for audit/replay.
-    pub fn log_len(&self) -> usize {
-        self.writer.lock().log.len()
     }
 
     fn publish(&self, guard: &WriterState) {
