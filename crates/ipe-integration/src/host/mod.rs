@@ -378,6 +378,15 @@ impl Host {
                 }),
             )
             .route(
+                "/assets/tokens.css",
+                get(|| async {
+                    (
+                        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+                        include_str!("../../../../design/tokens.css"),
+                    )
+                }),
+            )
+            .route(
                 "/assets/d3.v7.9.0.min.js",
                 get(|| async {
                     (

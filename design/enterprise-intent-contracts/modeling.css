@@ -14,12 +14,12 @@
 
 .modeling-header p {
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--text-sm);
   margin: 0;
 }
 
 .modeling .panel-header h3 {
-  font-size: clamp(1.125rem, 2vw, 1.35rem);
+  font-size: var(--text-lg);
   letter-spacing: -.025em;
   line-height: 1.15;
   margin: 0 0 5px;
@@ -49,13 +49,13 @@
 .modeling .station-glyph {
   dominant-baseline: middle;
   fill: var(--route);
-  font: 700 13px var(--mono);
+  font: 700 var(--text-xs) var(--mono);
   text-anchor: middle;
 }
 .modeling .station-label,
 .modeling .station-note {
   fill: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-xs);
   font-weight: 600;
   paint-order: stroke;
   stroke: var(--paper);
@@ -63,7 +63,7 @@
   stroke-width: 5px;
   text-anchor: middle;
 }
-.modeling .station-note { fill: var(--muted); font-size: 12px; }
+.modeling .station-note { fill: var(--muted); font-size: var(--text-xs); }
 .modeling .station-icon { fill: none; stroke: var(--route); stroke-linecap: round; stroke-width: 2; }
 
 .modeling-station.visited .station-mark { fill: var(--route); }

@@ -9,12 +9,12 @@
 
 .project-flow h2 {
   margin: 0 0 5px;
-  font-size: clamp(17px, 2.2vw, 22px);
+  font-size: var(--text-lg);
 }
 
 .project-flow h2 span {
   color: var(--route);
-  font: 600 13px var(--mono);
+  font: 600 var(--text-xs) var(--mono);
   margin-right: .4em;
 }
 
@@ -26,7 +26,7 @@
 
 .project-flow p {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-xs);
   line-height: 1.4;
   margin: 2px 0 0;
 }
@@ -56,7 +56,7 @@
 
 .project-flow .flow-label {
   fill: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-xs);
   font-weight: 600;
   text-anchor: middle;
 }

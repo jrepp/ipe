@@ -50,6 +50,7 @@ def main():
         output = package / source.relative_to(ROOT)
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, output)
+    shutil.copyfile(ROOT / "design/tokens.css", package / "docs/tokens.css")
     shutil.copyfile(ROOT / "scripts/site-index.html", package / "index.html")
     print(f"Packaged archived data: {len(data['examples'])} parser trees and {len(data['workloads'])} measured workloads.")
     print("Portable artifact:", package)

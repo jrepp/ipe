@@ -26,6 +26,8 @@ def render_snapshot(snapshot):
         relative = 'vendor/'+asset if asset.startswith('d3.') else asset
         source = (ROOT/'tools/integration-host'/relative).read_text().replace('</script', '<\\/script')
         page_html = page_html.replace('<script src="assets/'+asset+'"></script>', '<script>'+source+'</script>')
+    tokens_style = (ROOT/'design/tokens.css').read_text()
+    page_html = page_html.replace('<link rel="stylesheet" href="assets/tokens.css">', '<style>'+tokens_style+'</style>')
     style = (ROOT/'tools/integration-host/trace-view.css').read_text()
     page_html = page_html.replace('<link rel="stylesheet" href="assets/trace-view.css">', '<style>'+style+'</style>')
     style = (ROOT/'tools/integration-host/governance-view.css').read_text()

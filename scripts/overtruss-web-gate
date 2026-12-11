@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Web design-system contract gate, measured by OverTruss Web.
+#
+# Enforces overtruss-web.json across all web surfaces (docs, tools, design):
+#   - css.design.type-scale
+#   - css.design.type-weight-set
+#   - css.design.tokens-defined
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+overtruss-web check css.design.type-scale .
+overtruss-web check css.design.type-weight-set .
+overtruss-web check css.design.tokens-defined .
