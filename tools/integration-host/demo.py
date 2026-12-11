@@ -25,11 +25,11 @@ def render_snapshot(snapshot):
     for asset in ['d3.v7.9.0.min.js', 'trace-model.js', 'trace-view.js', 'governance-view.js']:
         relative = 'vendor/'+asset if asset.startswith('d3.') else asset
         source = (ROOT/'tools/integration-host'/relative).read_text().replace('</script', '<\\/script')
-        page_html = page_html.replace('<script src="/assets/'+asset+'"></script>', '<script>'+source+'</script>')
+        page_html = page_html.replace('<script src="assets/'+asset+'"></script>', '<script>'+source+'</script>')
     style = (ROOT/'tools/integration-host/trace-view.css').read_text()
-    page_html = page_html.replace('<link rel="stylesheet" href="/assets/trace-view.css">', '<style>'+style+'</style>')
+    page_html = page_html.replace('<link rel="stylesheet" href="assets/trace-view.css">', '<style>'+style+'</style>')
     style = (ROOT/'tools/integration-host/governance-view.css').read_text()
-    page_html = page_html.replace('<link rel="stylesheet" href="/assets/governance-view.css">', '<style>'+style+'</style>')
+    page_html = page_html.replace('<link rel="stylesheet" href="assets/governance-view.css">', '<style>'+style+'</style>')
     return page_html
 
 def configuration(output, port):

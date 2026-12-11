@@ -191,7 +191,7 @@ impl From<FactError> for ApiError {
     }
 }
 fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, ApiError> {
-    crate::strict_json::parse(bytes)
+    ipe_json::parse(bytes)
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, "invalid_json", e.to_string()))
 }
 fn authorize<'a>(
@@ -580,7 +580,7 @@ async fn poll_connector(state: &AppState, connector: &Connector) -> Result<Value
             bytes.extend_from_slice(&chunk);
         }
         let envelope: PullEnvelope =
-            crate::strict_json::parse(&bytes).map_err(|e| format!("invalid snapshot: {e}"))?;
+            ipe_json::parse(&bytes).map_err(|e| format!("invalid snapshot: {e}"))?;
         let mut items = BTreeMap::new();
         for item in envelope.items {
             if items.insert(item.key, item.value).is_some() {
@@ -822,7 +822,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if bytes.len() > 4 * MAX_BODY {
         return Err("bootstrap configuration exceeds 4 MiB".into());
     }
-    let (bind, state) = load(crate::strict_json::parse(&bytes)?).await?;
+    let (bind, state) = load(ipe_json::parse(&bytes)?).await?;
     // Binding must succeed before any background tasks can access the store.
     let (listener, mut workers) = bind_and_start_workers(bind, &state).await?;
     let app = Router::new()

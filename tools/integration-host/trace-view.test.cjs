@@ -59,7 +59,7 @@ async function snapshot(data) {
   assert.equal(generated.status,0,generated.stderr);
   const dom = new JSDOM(generated.stdout,{runScripts:'outside-only',url:'file:///tmp/ipe-snapshot.html'});
   assert.equal(dom.window.document.querySelector('script[src]'),null,'snapshot embeds all JavaScript assets');
-  assert.equal(dom.window.document.querySelector('link[href^="/assets/"]'),null,'snapshot embeds trace styles');
+  assert.equal(dom.window.document.querySelector('link[href*="assets/"]'),null,'snapshot embeds trace styles');
   assert.deepEqual(JSON.parse(dom.window.document.querySelector('#host-snapshot').textContent),JSON.parse(JSON.stringify(data)), 'provider text survives safe JSON embedding');
   for (const script of dom.window.document.querySelectorAll('script:not([type="application/json"])')) dom.window.eval(script.textContent);
   await tick(); await tick();

@@ -6,7 +6,7 @@
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use thiserror::Error;
@@ -468,51 +468,127 @@ mod rocksdb_impl {
         }
 
         /// Find a path of relationships connecting subject to object
-        /// Uses breadth-first search to find shortest path
+        /// Uses petgraph breadth-first search to find shortest path
         pub fn find_relationship_path(
             &self,
             subject: &str,
             relation: &str,
             object: &str,
         ) -> Result<Option<RelationshipPath>> {
-            // BFS to find path
-            let mut queue: VecDeque<(String, Vec<Relationship>)> = VecDeque::new();
-            let mut visited: HashSet<String> = HashSet::new();
+            use petgraph::visit::{Bfs, GraphBase, IntoNeighbors, Visitable};
+            use std::cell::RefCell;
 
-            queue.push_back((subject.to_string(), Vec::new()));
-            visited.insert(subject.to_string());
+            struct RelGraph<'a> {
+                store: &'a RelationshipStore,
+                relation: &'a str,
+                target: &'a str,
+                nodes: RefCell<Vec<String>>,
+                ids: RefCell<HashMap<String, usize>>,
+                paths: RefCell<HashMap<usize, Vec<Relationship>>>,
+                found: RefCell<Option<Vec<Relationship>>>,
+                error: RefCell<Option<RelationshipError>>,
+            }
 
-            while let Some((current, path)) = queue.pop_front() {
-                if path.len() >= self.max_traversal_depth {
-                    return Err(RelationshipError::MaxDepthExceeded(self.max_traversal_depth));
+            impl GraphBase for RelGraph<'_> {
+                type NodeId = usize;
+                type EdgeId = ();
+            }
+
+            impl Visitable for RelGraph<'_> {
+                type Map = HashSet<usize>;
+                fn visit_map(&self) -> Self::Map {
+                    HashSet::new()
                 }
-
-                // Get all outgoing relationships from current node
-                let outgoing = self.get_outgoing_relationships(&current, relation)?;
-
-                for rel in outgoing {
-                    if rel.is_expired() {
-                        continue;
-                    }
-
-                    // Check if we reached the target
-                    if rel.object == object {
-                        let mut final_path = path.clone();
-                        final_path.push(rel);
-                        return Ok(Some(RelationshipPath {
-                            depth: final_path.len(),
-                            path: final_path,
-                        }));
-                    }
-
-                    // Continue searching if transitive
-                    if rel.relation_type.is_transitive() && !visited.contains(&rel.object) {
-                        visited.insert(rel.object.clone());
-                        let mut new_path = path.clone();
-                        new_path.push(rel.clone());
-                        queue.push_back((rel.object.clone(), new_path));
-                    }
+                fn reset_map(&self, map: &mut Self::Map) {
+                    map.clear();
                 }
+            }
+
+            impl IntoNeighbors for &RelGraph<'_> {
+                type Neighbors = std::vec::IntoIter<usize>;
+                fn neighbors(self, current_id: Self::NodeId) -> Self::Neighbors {
+                    if self.found.borrow().is_some() || self.error.borrow().is_some() {
+                        return Vec::new().into_iter();
+                    }
+                    let current = self.nodes.borrow()[current_id].clone();
+                    let path = self.paths.borrow().get(&current_id).cloned().unwrap_or_default();
+                    if path.len() >= self.store.max_traversal_depth {
+                        *self.error.borrow_mut() = Some(RelationshipError::MaxDepthExceeded(
+                            self.store.max_traversal_depth,
+                        ));
+                        return Vec::new().into_iter();
+                    }
+                    let outgoing =
+                        match self.store.get_outgoing_relationships(&current, self.relation) {
+                            Ok(list) => list,
+                            Err(err) => {
+                                *self.error.borrow_mut() = Some(err);
+                                return Vec::new().into_iter();
+                            },
+                        };
+                    let mut next = Vec::new();
+                    let mut nodes = self.nodes.borrow_mut();
+                    let mut ids = self.ids.borrow_mut();
+                    let mut paths = self.paths.borrow_mut();
+                    for rel in outgoing {
+                        if rel.is_expired() {
+                            continue;
+                        }
+                        if rel.object == self.target {
+                            let mut final_path = path.clone();
+                            final_path.push(rel);
+                            *self.found.borrow_mut() = Some(final_path);
+                            return Vec::new().into_iter();
+                        }
+                        if rel.relation_type.is_transitive() && !ids.contains_key(&rel.object) {
+                            let next_id = nodes.len();
+                            nodes.push(rel.object.clone());
+                            ids.insert(rel.object.clone(), next_id);
+                            let mut new_path = path.clone();
+                            new_path.push(rel);
+                            paths.insert(next_id, new_path);
+                            next.push(next_id);
+                        }
+                    }
+                    next.into_iter()
+                }
+            }
+
+            let mut initial_ids = HashMap::new();
+            initial_ids.insert(subject.to_string(), 0);
+            let mut initial_paths = HashMap::new();
+            initial_paths.insert(0, Vec::new());
+            let graph = RelGraph {
+                store: self,
+                relation,
+                target: object,
+                nodes: RefCell::new(vec![subject.to_string()]),
+                ids: RefCell::new(initial_ids),
+                paths: RefCell::new(initial_paths),
+                found: RefCell::new(None),
+                error: RefCell::new(None),
+            };
+
+            let mut bfs = Bfs::new(&graph, 0);
+            while bfs.next(&graph).is_some() {
+                if let Some(err) = graph.error.borrow_mut().take() {
+                    return Err(err);
+                }
+                if let Some(final_path) = graph.found.borrow_mut().take() {
+                    return Ok(Some(RelationshipPath {
+                        depth: final_path.len(),
+                        path: final_path,
+                    }));
+                }
+            }
+            if let Some(err) = graph.error.borrow_mut().take() {
+                return Err(err);
+            }
+            if let Some(final_path) = graph.found.borrow_mut().take() {
+                return Ok(Some(RelationshipPath {
+                    depth: final_path.len(),
+                    path: final_path,
+                }));
             }
 
             Ok(None)

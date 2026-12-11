@@ -291,13 +291,41 @@ impl Broker {
         let url = self.url(op, params)?;
         let conn = &self.connections[&op.connection];
         let start = Instant::now();
-        let mut attempts = 0;
-        let result = loop {
-            if metrics.requests >= 96 || metrics.bytes >= 8 * 1024 * 1024 {
-                break Err("run_io_budget");
+        let bytes_budget = metrics.bytes;
+        let requests = std::sync::atomic::AtomicUsize::new(metrics.requests);
+        let retries = std::sync::atomic::AtomicUsize::new(metrics.retries);
+
+        enum AttemptErr {
+            Retryable { code: &'static str, retry_after: Option<Duration> },
+            Fatal(&'static str),
+        }
+
+        let parse_retry_after =
+            |r: &reqwest::Response| -> std::result::Result<Option<Duration>, &'static str> {
+                let Some(raw) = r.headers().get(header::RETRY_AFTER).and_then(|v| v.to_str().ok())
+                else {
+                    return Ok(None);
+                };
+                let delay = if let Ok(secs) = raw.parse::<u64>() {
+                    Duration::from_secs(secs)
+                } else if let Ok(when) = httpdate::parse_http_date(raw) {
+                    when.duration_since(std::time::SystemTime::now()).unwrap_or(Duration::ZERO)
+                } else {
+                    return Err("retry_after_exceeds_budget");
+                };
+                if delay <= Duration::from_secs(2) {
+                    Ok(Some(delay))
+                } else {
+                    Err("retry_after_exceeds_budget")
+                }
+            };
+
+        let send_attempt = || async {
+            let current = requests.load(std::sync::atomic::Ordering::Relaxed);
+            if current >= 96 || bytes_budget >= 8 * 1024 * 1024 {
+                return Err(AttemptErr::Fatal("run_io_budget"));
             }
-            attempts += 1;
-            metrics.requests += 1;
+            requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let mut request = conn.client.get(url.clone()).headers(conn.headers.clone());
             if let Some(accept) = &op.accept {
                 request = request.header(header::ACCEPT, accept);
@@ -305,100 +333,126 @@ impl Broker {
             if let Some(token) = &conn.token {
                 let mut value =
                     header::HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
-                        .map_err(|_| "invalid_credentials")?;
+                        .map_err(|_| AttemptErr::Fatal("invalid_credentials"))?;
                 value.set_sensitive(true);
                 request = request.header(header::AUTHORIZATION, value);
             }
-            let response = request.send().await;
-            let retryable = response
-                .as_ref()
-                .map_or(true, |r| r.status().as_u16() == 429 || r.status().is_server_error());
-            if retryable && attempts < 3 {
-                let retry_after = response
-                    .as_ref()
-                    .ok()
-                    .and_then(|r| r.headers().get(header::RETRY_AFTER))
-                    .and_then(|v| v.to_str().ok());
-                let delay = match retry_after {
-                    Some(value) => match value.parse::<u64>() {
-                        Ok(n) if n <= 2 => Duration::from_secs(n),
-                        _ => break Err("retry_after_exceeds_budget"),
-                    },
-                    None => Duration::from_millis(100 * attempts),
-                };
-                metrics.retries += 1;
-                tokio::time::sleep(delay).await;
-                continue;
-            }
-            let mut response = match response {
+            let response = match request.send().await {
                 Ok(r) => r,
-                Err(_) => break Err("provider_transport_failed"),
+                Err(_) => {
+                    return Err(AttemptErr::Retryable {
+                        code: "provider_transport_failed",
+                        retry_after: None,
+                    });
+                },
             };
             match response.status().as_u16() {
-                200 => {},
-                401 | 403 => break Err("provider_access_denied"),
-                404 => break Err("provider_not_found"),
-                429 => break Err("provider_throttled"),
-                300..=399 => break Err("provider_redirect_rejected"),
-                _ => break Err("provider_http_failed"),
+                200 => Ok(response),
+                401 | 403 => Err(AttemptErr::Fatal("provider_access_denied")),
+                404 => Err(AttemptErr::Fatal("provider_not_found")),
+                429 => {
+                    let retry_after = parse_retry_after(&response).map_err(AttemptErr::Fatal)?;
+                    Err(AttemptErr::Retryable { code: "provider_throttled", retry_after })
+                },
+                300..=399 => Err(AttemptErr::Fatal("provider_redirect_rejected")),
+                s if s >= 500 => {
+                    let retry_after = parse_retry_after(&response).map_err(AttemptErr::Fatal)?;
+                    Err(AttemptErr::Retryable {
+                        code: "provider_http_failed",
+                        retry_after,
+                    })
+                },
+                _ => Err(AttemptErr::Fatal("provider_http_failed")),
             }
-            if response.content_length().is_some_and(|n| n > BODY_LIMIT as u64) {
-                break Err("provider_byte_limit");
-            }
-            let more = response
-                .headers()
-                .get(header::LINK)
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|v| v.contains("rel=\"next\"") || v.contains("rel=next"));
-            let mut bytes = Vec::new();
-            let mut failure = None;
-            loop {
-                match response.chunk().await {
-                    Ok(Some(chunk)) => {
-                        metrics.bytes += chunk.len();
-                        if bytes.len() + chunk.len() > BODY_LIMIT || metrics.bytes > 8 * 1024 * 1024
-                        {
-                            failure = Some("provider_byte_limit");
-                            break;
-                        }
-                        bytes.extend_from_slice(&chunk);
-                    },
-                    Ok(None) => break,
-                    Err(_) => {
-                        failure = Some("provider_transport_failed");
-                        break;
-                    },
-                }
-            }
-            if let Some(code) = failure {
-                break Err(code);
-            }
-            break decode(op, &bytes).and_then(|mut value| {
-                if more {
-                    value["truncated"] = json!(true);
-                }
-                value["pagination"] = json!(if more {
-                    "more_pages"
-                } else if op.decoder == "yaml" {
-                    "single_document"
+        };
+
+        use backon::{ExponentialBuilder, Retryable};
+        let backoff = ExponentialBuilder::default()
+            .with_min_delay(Duration::from_millis(100))
+            .with_factor(2.0)
+            .with_max_times(2);
+        let response_res = send_attempt
+            .retry(backoff)
+            .when(|e| matches!(e, AttemptErr::Retryable { .. }))
+            .adjust(|e, default| match e {
+                AttemptErr::Retryable { retry_after: Some(d), .. } => Some(*d),
+                _ => default,
+            })
+            .notify(|_, _| {
+                retries.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            })
+            .await
+            .map_err(|e| match e {
+                AttemptErr::Retryable { code, .. } | AttemptErr::Fatal(code) => code,
+            });
+        metrics.requests = requests.load(std::sync::atomic::Ordering::Relaxed);
+        metrics.retries = retries.load(std::sync::atomic::Ordering::Relaxed);
+
+        let result = match response_res {
+            Err(code) => Err(code),
+            Ok(mut response) => {
+                if response.content_length().is_some_and(|n| n > BODY_LIMIT as u64) {
+                    Err("provider_byte_limit")
                 } else {
-                    "unknown"
-                });
-                if value["truncated"] == false {
-                    if let Some(scope) = &op.snapshot_source {
-                        value["snapshot_source"] = json!({
-                            "definition": {
-                                "namespace":scope.namespace,
-                                "resource":params[&scope.resource_parameter],
-                                "path":params[&scope.path_parameter]
+                    let more = response
+                        .headers()
+                        .get(header::LINK)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| parse_link_header::parse_with_rel(v).ok())
+                        .is_some_and(|links| links.contains_key("next"));
+                    let mut bytes = Vec::new();
+                    let mut failure = None;
+                    loop {
+                        match response.chunk().await {
+                            Ok(Some(chunk)) => {
+                                metrics.bytes += chunk.len();
+                                if bytes.len() + chunk.len() > BODY_LIMIT
+                                    || metrics.bytes > 8 * 1024 * 1024
+                                {
+                                    failure = Some("provider_byte_limit");
+                                    break;
+                                }
+                                bytes.extend_from_slice(&chunk);
                             },
-                            "revision":params[&scope.revision_parameter],
-                            "pointer":""
-                        });
+                            Ok(None) => break,
+                            Err(_) => {
+                                failure = Some("provider_transport_failed");
+                                break;
+                            },
+                        }
+                    }
+                    if let Some(code) = failure {
+                        Err(code)
+                    } else {
+                        decode(op, &bytes).and_then(|mut value| {
+                            if more {
+                                value["truncated"] = json!(true);
+                            }
+                            value["pagination"] = json!(if more {
+                                "more_pages"
+                            } else if op.decoder == "yaml" {
+                                "single_document"
+                            } else {
+                                "unknown"
+                            });
+                            if value["truncated"] == false {
+                                if let Some(scope) = &op.snapshot_source {
+                                    value["snapshot_source"] = json!({
+                                        "definition": {
+                                            "namespace":scope.namespace,
+                                            "resource":params[&scope.resource_parameter],
+                                            "path":params[&scope.path_parameter]
+                                        },
+                                        "revision":params[&scope.revision_parameter],
+                                        "pointer":""
+                                    });
+                                }
+                            }
+                            self.protect_credentials(value)
+                        })
                     }
                 }
-                self.protect_credentials(value)
-            });
+            },
         };
         metrics.latency_ms += start.elapsed().as_millis() as u64;
         if result.is_err() {

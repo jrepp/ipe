@@ -386,7 +386,7 @@ fn opaque(state: &Runtime, domain: &str, value: &str) -> String {
     mac.update(b"\0");
     mac.update(value.as_bytes());
     let digest = mac.finalize().into_bytes();
-    format!("{}_{}", domain, digest.iter().map(|b| format!("{b:02x}")).collect::<String>())
+    format!("{domain}_{digest:x}")
 }
 // Coverage failures accumulate independently. A row limit must remain visible
 // even if retained metadata is malformed or the guest subsequently fails. Codes

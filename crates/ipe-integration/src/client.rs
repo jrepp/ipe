@@ -393,35 +393,56 @@ pub struct AckResponse {
 
 /// Strongly typed HTTP client for the IPE control-plane host.
 pub struct ControlPlaneClient {
-    base_url: String,
+    base_url: reqwest::Url,
     token: SecretString,
     http: reqwest::Client,
 }
 
 impl ControlPlaneClient {
     pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> ClientResult<Self> {
-        let base_url = base_url.into().trim_end_matches('/').to_owned();
-        if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
-            return Err(ClientError::InvalidBaseUrl(base_url));
+        let raw = base_url.into();
+        let parsed =
+            reqwest::Url::parse(&raw).map_err(|_| ClientError::InvalidBaseUrl(raw.clone()))?;
+        if !matches!(parsed.scheme(), "http" | "https") || parsed.cannot_be_a_base() {
+            return Err(ClientError::InvalidBaseUrl(raw));
         }
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .build()
             .map_err(|e| ClientError::Transport(e.to_string()))?;
         Ok(Self {
-            base_url,
+            base_url: parsed,
             token: SecretString::from(token.into()),
             http,
         })
     }
 
+    fn endpoint(&self, segments: &[&str], query: &[(&str, &str)]) -> ClientResult<reqwest::Url> {
+        let mut url = self.base_url.clone();
+        {
+            let mut path = url
+                .path_segments_mut()
+                .map_err(|()| ClientError::InvalidBaseUrl(self.base_url.to_string()))?;
+            path.pop_if_empty();
+            path.extend(segments);
+        }
+        if !query.is_empty() {
+            let mut pairs = url.query_pairs_mut();
+            for (k, v) in query {
+                pairs.append_pair(k, v);
+            }
+        }
+        Ok(url)
+    }
+
     async fn request_json<B: Serialize, R: DeserializeOwned>(
         &self,
         method: Method,
-        path: &str,
+        segments: &[&str],
+        query: &[(&str, &str)],
         body: Option<&B>,
     ) -> ClientResult<R> {
-        let url = format!("{}{}", self.base_url, path);
+        let url = self.endpoint(segments, query)?;
         let mut req = self.http.request(method, url).bearer_auth(self.token.expose_secret());
         if let Some(payload) = body {
             let bytes = serde_json::to_vec(payload)
@@ -448,12 +469,12 @@ impl ControlPlaneClient {
         id: &str,
         package: &IntegrationPackage,
     ) -> ClientResult<Value> {
-        self.request_json(Method::PUT, &format!("/v1/integrations/{id}"), Some(package))
+        self.request_json(Method::PUT, &["v1", "integrations", id], &[], Some(package))
             .await
     }
 
     pub async fn get_integration(&self, id: &str) -> ClientResult<Value> {
-        self.request_json::<(), _>(Method::GET, &format!("/v1/integrations/{id}"), None)
+        self.request_json::<(), _>(Method::GET, &["v1", "integrations", id], &[], None)
             .await
     }
 
@@ -462,12 +483,12 @@ impl ControlPlaneClient {
         id: &str,
         patch: &IntegrationPatch,
     ) -> ClientResult<Value> {
-        self.request_json(Method::PATCH, &format!("/v1/integrations/{id}"), Some(patch))
+        self.request_json(Method::PATCH, &["v1", "integrations", id], &[], Some(patch))
             .await
     }
 
     pub async fn delete_integration(&self, id: &str) -> ClientResult<Value> {
-        self.request_json::<(), _>(Method::DELETE, &format!("/v1/integrations/{id}"), None)
+        self.request_json::<(), _>(Method::DELETE, &["v1", "integrations", id], &[], None)
             .await
     }
 
@@ -479,14 +500,14 @@ impl ControlPlaneClient {
             policy: AuthoredPolicy,
         }
         let resp: Resp = self
-            .request_json(Method::PUT, &format!("/v1/policies/{}", doc.id), Some(doc))
+            .request_json(Method::PUT, &["v1", "policies", &doc.id], &[], Some(doc))
             .await?;
         Ok(resp.policy)
     }
 
     pub async fn delete_policy(&self, id: &str) -> ClientResult<()> {
         let _: Value = self
-            .request_json::<(), _>(Method::DELETE, &format!("/v1/policies/{id}"), None)
+            .request_json::<(), _>(Method::DELETE, &["v1", "policies", id], &[], None)
             .await?;
         Ok(())
     }
@@ -509,7 +530,8 @@ impl ControlPlaneClient {
         let resp: Resp = self
             .request_json(
                 Method::PUT,
-                &format!("/v1/test-policies/{}", doc.id),
+                &["v1", "test-policies", &doc.id],
+                &[],
                 Some(&Body { document: doc, targeting }),
             )
             .await?;
@@ -523,7 +545,8 @@ impl ControlPlaneClient {
         struct Resp {
             proposal: ChangeProposal,
         }
-        let resp: Resp = self.request_json(Method::POST, "/v1/proposals", Some(req)).await?;
+        let resp: Resp =
+            self.request_json(Method::POST, &["v1", "proposals"], &[], Some(req)).await?;
         Ok(resp.proposal)
     }
 
@@ -537,7 +560,7 @@ impl ControlPlaneClient {
             proposal: ChangeProposal,
         }
         let resp: Resp = self
-            .request_json(Method::POST, &format!("/v1/proposals/{proposal_id}/dry-run"), target)
+            .request_json(Method::POST, &["v1", "proposals", proposal_id, "dry-run"], &[], target)
             .await?;
         Ok(resp.proposal)
     }
@@ -560,7 +583,8 @@ impl ControlPlaneClient {
         let resp: Resp = self
             .request_json(
                 Method::POST,
-                &format!("/v1/proposals/{proposal_id}/approve"),
+                &["v1", "proposals", proposal_id, "approve"],
+                &[],
                 Some(&Body { reviewer, comment }),
             )
             .await?;
@@ -584,7 +608,8 @@ impl ControlPlaneClient {
         let resp: Resp = self
             .request_json(
                 Method::POST,
-                &format!("/v1/proposals/{proposal_id}/release"),
+                &["v1", "proposals", proposal_id, "release"],
+                &[],
                 Some(&Body { targeting }),
             )
             .await?;
@@ -603,7 +628,8 @@ impl ControlPlaneClient {
         let resp: Resp = self
             .request_json(
                 Method::POST,
-                &format!("/v1/proposals/{proposal_id}/publish"),
+                &["v1", "proposals", proposal_id, "publish"],
+                &[],
                 Some(target),
             )
             .await?;
@@ -621,12 +647,11 @@ impl ControlPlaneClient {
             policies: Vec<ImmutablePolicyRevision>,
         }
         let query = tags.iter().map(|(k, v)| format!("{k}:{v}")).collect::<Vec<_>>().join(",");
-        let path = if query.is_empty() {
-            "/v1/policies/fetch".to_owned()
-        } else {
-            format!("/v1/policies/fetch?tags={query}")
-        };
-        let resp: Resp = self.request_json::<(), _>(Method::GET, &path, None).await?;
+        let params: Vec<(&str, &str)> =
+            if query.is_empty() { Vec::new() } else { vec![("tags", query.as_str())] };
+        let resp: Resp = self
+            .request_json::<(), _>(Method::GET, &["v1", "policies", "fetch"], &params, None)
+            .await?;
         Ok(resp.policies)
     }
 
@@ -639,10 +664,12 @@ impl ControlPlaneClient {
         struct Resp {
             revision: ImmutablePolicyRevision,
         }
+        let rev = revision.to_string();
         let resp: Resp = self
             .request_json::<(), _>(
                 Method::GET,
-                &format!("/v1/policies/{policy_id}/revisions/{revision}"),
+                &["v1", "policies", policy_id, "revisions", &rev],
+                &[],
                 None,
             )
             .await?;
@@ -654,7 +681,7 @@ impl ControlPlaneClient {
         policy_id: &str,
         ack: &NodeAckRequest,
     ) -> ClientResult<AckResponse> {
-        self.request_json(Method::POST, &format!("/v1/policies/{policy_id}/ack"), Some(ack))
+        self.request_json(Method::POST, &["v1", "policies", policy_id, "ack"], &[], Some(ack))
             .await
     }
 
@@ -664,7 +691,12 @@ impl ControlPlaneClient {
             replication_status: ReplicationStatus,
         }
         let resp: Resp = self
-            .request_json::<(), _>(Method::POST, &format!("/v1/policies/{policy_id}/revoke"), None)
+            .request_json::<(), _>(
+                Method::POST,
+                &["v1", "policies", policy_id, "revoke"],
+                &[],
+                None,
+            )
             .await?;
         Ok(resp.replication_status)
     }

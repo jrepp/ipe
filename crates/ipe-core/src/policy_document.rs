@@ -159,19 +159,7 @@ fn identifier(s: &str) -> bool {
         && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 fn json_pointer(s: &str) -> bool {
-    if s.is_empty() {
-        return true;
-    }
-    if !s.starts_with('/') || s.len() > 4096 {
-        return false;
-    }
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        if c == '~' && !matches!(chars.next(), Some('0' | '1')) {
-            return false;
-        }
-    }
-    true
+    s.len() <= 4096 && jsonptr::Pointer::parse(s).is_ok()
 }
 
 impl PolicyDocument {
@@ -308,7 +296,7 @@ impl PreparedDocument {
 }
 
 /// A caller grants only Allow. An entirely inapplicable catalog is denied by its caller.
-pub fn combine_statuses<'a>(
+fn combine_statuses<'a>(
     statuses: impl IntoIterator<Item = &'a ExecutionStatus>,
 ) -> ExecutionStatus {
     let (mut allow, mut indeterminate) = (false, false);
