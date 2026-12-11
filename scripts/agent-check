@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Unified local pre-PR validation for agents and contributors.
+#
+# Pulls recurring CI failure classes into one fast, change-aware check so
+# regressions fail locally before push:
+#   - Rust fmt, clippy, tests (default + all-features), overtruss-rust
+#   - Supply-chain security (cargo-deny, cargo-audit) and minimal-versions
+#   - Integration host & GitHub contract UI tests (node --test)
+#   - Web design-system contracts (overtruss-web)
+#   - Documentation site & repository inventory checks
+#
+# Usage:
+#   scripts/agent-check          # run checks for changed surfaces
+#   scripts/agent-check --all    # run every available check
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+RUN_ALL=false
+for arg in "$@"; do
+  case "$arg" in
+    --all) RUN_ALL=true ;;
+    -h|--help)
+      echo "Usage: scripts/agent-check [--all]"
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
+CHANGED=""
+if [ "$RUN_ALL" = false ]; then
+  BASE_REF="origin/main"
+  if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+    BASE_REF="HEAD"
+  fi
+  CHANGED=$(
+    {
+      git diff --name-only "$BASE_REF"...HEAD 2>/dev/null || true
+      git diff --name-only 2>/dev/null || true
+      git diff --cached --name-only 2>/dev/null || true
+      git ls-files --others --exclude-standard 2>/dev/null || true
+    } | sort -u
+  )
+fi
+
+has_match() {
+  if [ "$RUN_ALL" = true ]; then
+    return 0
+  fi
+  printf '%s\n' "$CHANGED" | grep -Eq "$1"
+}
+
+PASSED=0
+FAILED=0
+SKIPPED=0
+RESULTS=()
+
+run_step() {
+  local name="$1"
+  shift
+  printf '\n==> %s\n' "$name"
+  if "$@"; then
+    PASSED=$((PASSED + 1))
+    RESULTS+=("[PASS] $name")
+  else
+    FAILED=$((FAILED + 1))
+    RESULTS+=("[FAIL] $name")
+  fi
+}
+
+skip_step() {
+  local name="$1"
+  local reason="$2"
+  SKIPPED=$((SKIPPED + 1))
+  RESULTS+=("[SKIP] $name ($reason)")
+}
+
+# 1. Repository inventory contract
+if has_match '^(Cargo\.toml|Makefile|justfile|README\.md|QUICKSTART\.md|CONTRIBUTING\.md|docs/repository-guide\.md|\.agent/repository\.md|scripts/check-repository\.py)'; then
+  run_step "repo-check" python3 scripts/check-repository.py
+fi
+
+# 2. Rust formatting, lint, tests, and structural gate
+if has_match '(^|/)(Cargo\.(toml|lock)|[^/]+\.rs)$|^truss/|^scripts/overtruss-gate$'; then
+  run_step "cargo-fmt" cargo fmt --all -- --check
+  run_step "cargo-clippy" cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+  run_step "cargo-test-default" cargo test --locked --workspace
+  run_step "cargo-test-all-features" cargo test --locked --workspace --all-features
+  if command -v overtruss-rust >/dev/null 2>&1; then
+    run_step "overtruss-rust-gate" scripts/overtruss-gate
+  else
+    skip_step "overtruss-rust-gate" "overtruss-rust not on PATH"
+  fi
+fi
+
+# 3. Supply-chain security & minimal-versions when Cargo manifests/lockfile change
+if has_match '(^|/)Cargo\.(toml|lock)$|^deny\.toml$'; then
+  if command -v cargo-deny >/dev/null 2>&1; then
+    run_step "cargo-deny" cargo deny --locked --all-features check
+  else
+    skip_step "cargo-deny" "cargo-deny not installed"
+  fi
+  if command -v cargo-audit >/dev/null 2>&1; then
+    run_step "cargo-audit" cargo audit --deny warnings
+  else
+    skip_step "cargo-audit" "cargo-audit not installed"
+  fi
+  if cargo minimal-versions --version >/dev/null 2>&1; then
+    run_step "minimal-versions" .github/scripts/check-minimal-versions.sh
+  else
+    skip_step "minimal-versions" "cargo-minimal-versions not installed (CI enforces -Zminimal-versions on Cargo.toml changes)"
+  fi
+fi
+
+# 4. Integration host & GitHub contract UI tests (catches snapshot/HTML drift)
+if has_match '^(tools/(integration-host|github-contract)/|design/tokens\.css$)'; then
+  run_step "integration-ui-tests" node --test tools/github-contract/view.test.cjs tools/integration-host/*.test.cjs
+fi
+
+# 5. Web design-system contracts (overtruss-web)
+if has_match '\.(css|html)$|^overtruss-web\.json$|^scripts/overtruss-web-gate$'; then
+  if command -v overtruss-web >/dev/null 2>&1; then
+    run_step "overtruss-web-gate" scripts/overtruss-web-gate
+  else
+    skip_step "overtruss-web-gate" "overtruss-web not on PATH"
+  fi
+fi
+
+# 6. Docs site build, HTTP link check, and site tests
+if has_match '^(docs/|design/tokens\.css$|scripts/(build-docs|check-docs-http|site-index))'; then
+  run_step "docs-check" make docs-check
+fi
+
+# 7. Structured design documents
+if has_match '^docs-cms/'; then
+  if command -v uvx >/dev/null 2>&1; then
+    run_step "docs-cms-check" make docs-cms-check
+  else
+    skip_step "docs-cms-check" "uvx not installed"
+  fi
+fi
+
+printf '\n=== agent-check summary (%d passed, %d failed, %d skipped) ===\n' "$PASSED" "$FAILED" "$SKIPPED"
+for line in "${RESULTS[@]}"; do
+  printf '  %s\n' "$line"
+done
+
+[ "$FAILED" -eq 0 ]

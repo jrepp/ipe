@@ -2,6 +2,16 @@
 
 Choose checks for the affected behavior. Run commands from the repository root unless stated otherwise.
 
+## Fast pre-PR validation (`make agent-check`)
+
+Run `make agent-check` (or `scripts/agent-check --all`) before opening or updating a PR. It inspects changed paths and runs the matching CI gates locally:
+
+- **Rust & architecture**: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test` (default and `--all-features`), and `scripts/overtruss-gate` (`overtruss-rust`).
+- **Dependencies & minimal versions**: `cargo deny --locked --all-features check`, `cargo audit --deny warnings`, and `.github/scripts/check-minimal-versions.sh` when `Cargo.toml` changes. Always set explicit minor/patch floors when adding crates or enabling features (for example `petgraph = "0.8.3"`, `tokio-stream = ">=0.1.14"`).
+- **Web design system**: `scripts/overtruss-web-gate` (`make web-check`) enforces `overtruss-web.json` (`type-scale`, `type-weight-set`, `tokens-defined`) against `design/tokens.css`.
+- **Integration UI & snapshots**: `node --test tools/github-contract/view.test.cjs tools/integration-host/*.test.cjs` verifies `demo.py` snapshot embedding and host views whenever `tools/integration-host/`, `tools/github-contract/`, or `design/tokens.css` changes.
+- **Docs & inventory**: `make docs-check`, `make repo-check`, and `make docs-cms-check`.
+
 ## Build and validation
 
 Rust uses edition 2021. Normal development uses the stable toolchain. Native builds can require a C/C++ toolchain, libclang, and CMake for RocksDB.

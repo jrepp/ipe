@@ -49,6 +49,20 @@ repos:
         files: '(^|/)(Cargo\.(toml|lock)|[^/]+\.rs)$|^truss/|^scripts/overtruss-gate$'
         pass_filenames: false
 
+      - id: overtruss-web-gate
+        name: overtruss-web design-system checks
+        entry: scripts/overtruss-web-gate
+        language: system
+        files: '\.(css|html)$|^overtruss-web\.json$|^scripts/overtruss-web-gate$'
+        pass_filenames: false
+
+      - id: integration-ui-tests
+        name: integration host and github-contract UI tests
+        entry: node --test tools/github-contract/view.test.cjs tools/integration-host/*.test.cjs
+        language: system
+        files: '^(tools/(integration-host|github-contract)/|design/tokens\.css$)'
+        pass_filenames: false
+
       - id: commit-msg-guidance
         name: conventional commit + no branding (core-prompt.md)
         entry: scripts/check-commit-msg
