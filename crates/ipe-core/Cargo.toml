@@ -14,7 +14,7 @@ parking_lot = { workspace = true }
 
 jiff = { workspace = true }
 jsonptr = { workspace = true }
-petgraph = { version = "0.8", default-features = false, features = ["std"] }
+petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
 
 # Approval storage (optional feature)
 rocksdb = { workspace = true, optional = true }
