@@ -43,7 +43,7 @@ RUN set -eux; \
     printf 'ipe:x:1000:1000:IPE:/:/sbin/nologin\n' > "${ROOTFS}/etc/passwd"; \
     printf 'ipe:x:1000:\n' > "${ROOTFS}/etc/group"; \
     for bin in "${ROOTFS}/usr/local/bin/ipe-server" "${ROOTFS}/usr/local/bin/ipe-integration"; do \
-      ldd "${bin}" | awk '/=> \// {print $3} /^\s*\// {print $1}' | while read -r lib; do \
+      ldd "${bin}" | awk '/=> \// {print $3} /^[[:space:]]*\// {print $1}' | while read -r lib; do \
         [ -e "${lib}" ] && mkdir -p "${ROOTFS}$(dirname "${lib}")" && cp -L "${lib}" "${ROOTFS}${lib}"; \
       done; \
     done; \
