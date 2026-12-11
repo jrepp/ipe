@@ -29,6 +29,9 @@ use ipe_core::runtime_facts::{
 use ipe_core::runtime_policy::{
     CompileEnvironment, CompiledPolicy, EvalBudget, PolicyData, PolicyFailure, PolicyOutcome,
 };
+use ipe_core::temporal_adjacency::{
+    AdjacencyCollectionConfig, EdgeEvent, EdgeEventKind, TemporalAdjacencyStore,
+};
 
 /// Caller clock (Unix seconds) for the hot-path benches. Facts are committed
 /// at this instant with TTLs that keep the driving fact resolvable, so every
@@ -413,13 +416,131 @@ fn bench_v2_evaluate_budget_exhaustion(criterion: &mut Criterion) {
     });
 }
 
-const BENCH_IDS: [&str; 6] = [
+fn bench_v2_temporal_adjacency(c: &mut Criterion) {
+    let dir = tempfile::tempdir().expect("create temp kv store dir");
+    let kv_store = FactStore::open(dir.path()).expect("open kv store");
+    let scope = primary_scope();
+    let kv_snap = kv_store.snapshot(scope.clone());
+
+    let adj_store = TemporalAdjacencyStore::new();
+    adj_store
+        .register_collection(scope.clone(), "l7_calls", AdjacencyCollectionConfig::default())
+        .expect("register l7_calls");
+
+    // Populate a full 100-edge rolling buffer for svc:api plus a 3-hop chain with a cycle.
+    let mut seq = 1u64;
+    for i in 1..=100u64 {
+        adj_store
+            .append(EdgeEvent {
+                scope: scope.clone(),
+                collection: "l7_calls".into(),
+                source_id: "bench-edge".into(),
+                seq,
+                observed_at: NOW,
+                expires_at: NOW + 300,
+                subject: "svc:api".into(),
+                relation: "calls".into(),
+                object: format!("svc:peer-{i}"),
+                kind: EdgeEventKind::Assert,
+            })
+            .expect("append edge");
+        seq += 1;
+    }
+    for (from, to) in
+        [("svc:peer-50", "svc:mid"), ("svc:mid", "svc:api"), ("svc:mid", "svc:target-db")]
+    {
+        adj_store
+            .append(EdgeEvent {
+                scope: scope.clone(),
+                collection: "l7_calls".into(),
+                source_id: "bench-edge".into(),
+                seq,
+                observed_at: NOW,
+                expires_at: NOW + 300,
+                subject: from.into(),
+                relation: "calls".into(),
+                object: to.into(),
+                kind: EdgeEventKind::Assert,
+            })
+            .expect("append chain edge");
+        seq += 1;
+    }
+    let adj_snap = adj_store.snapshot();
+
+    let schema = Schema::Record {
+        fields: BTreeMap::from([
+            ("caller".into(), FieldSchema { schema: Schema::String, optional: false }),
+            ("target".into(), FieldSchema { schema: Schema::String, optional: false }),
+        ]),
+    };
+    let env = CompileEnvironment::new(schema);
+
+    let p_1hop = CompiledPolicy::compile(
+        r#"language 2
+policy Bench1Hop: "1-hop edge_exists over 100-edge buffer"
+triggers when true
+requires edge_exists("l7_calls", input.caller, "calls", input.target)
+"#,
+        &env,
+    )
+    .expect("compile 1-hop policy");
+    let input_1hop = json!({"caller": "svc:api", "target": "svc:peer-1"});
+
+    let mut group_1hop = c.benchmark_group("v2_evaluate_edge_exists_100");
+    group_1hop.throughput(Throughput::Elements(1));
+    group_1hop.bench_function("1hop_100edges", |b| {
+        b.iter(|| {
+            let res = p_1hop.evaluate_with_adjacency(
+                black_box(&input_1hop),
+                black_box(&kv_snap),
+                Some((&scope, &adj_snap)),
+                NOW + 10,
+                EvalBudget::default(),
+            );
+            assert_eq!(res.outcome, PolicyOutcome::Allow);
+            black_box(res)
+        });
+    });
+    group_1hop.finish();
+
+    let p_3hop = CompiledPolicy::compile(
+        r#"language 2
+policy Bench3Hop: "3-hop reachable with cycle"
+triggers when true
+requires reachable("l7_calls", input.caller, "calls", input.target, 3)
+"#,
+        &env,
+    )
+    .expect("compile 3-hop policy");
+    let input_3hop = json!({"caller": "svc:api", "target": "svc:target-db"});
+
+    let mut group_3hop = c.benchmark_group("v2_evaluate_reachable_3hop");
+    group_3hop.throughput(Throughput::Elements(1));
+    group_3hop.bench_function("3hop_cyclic", |b| {
+        b.iter(|| {
+            let res = p_3hop.evaluate_with_adjacency(
+                black_box(&input_3hop),
+                black_box(&kv_snap),
+                Some((&scope, &adj_snap)),
+                NOW + 10,
+                EvalBudget::default(),
+            );
+            assert_eq!(res.outcome, PolicyOutcome::Allow);
+            black_box(res)
+        });
+    });
+    group_3hop.finish();
+}
+
+const BENCH_IDS: [&str; 8] = [
     "v2_compile/1",
     "v2_compile/8",
     "v2_evaluate/1",
     "v2_evaluate/8",
     "v2_evaluate_ttl_expired",
     "v2_evaluate_budget_exhaustion",
+    "v2_evaluate_edge_exists_100/1hop_100edges",
+    "v2_evaluate_reachable_3hop/3hop_cyclic",
 ];
 
 #[derive(Deserialize)]
@@ -520,6 +641,7 @@ fn main() {
     bench_v2_evaluate(&mut criterion);
     bench_v2_evaluate_ttl_expired(&mut criterion);
     bench_v2_evaluate_budget_exhaustion(&mut criterion);
+    bench_v2_temporal_adjacency(&mut criterion);
     criterion.final_summary();
     print_estimate_summary(&output_directory);
 }

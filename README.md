@@ -14,6 +14,16 @@ Start with the [project map](docs-cms/PROJECTS.md) for product principles, proje
 See [design documentation](docs-cms/README.md) for new requirements, proposals, and decisions.
 See the [documentation index](docs/documentation-index.md) for existing guides.
 
+## Latest measured results
+
+Quick-pass Criterion benchmarks (`crates/ipe-core/benches/v2_evaluation.rs`, Apple Silicon, single-threaded, in-memory snapshot) and Linux `6.15.6-200.fc42.aarch64` container harness runs (`./testing/linux-harness/run.sh`, tracked under [TP-IPE-LINERATE-V1](docs-cms/memos/memo-009-line-rate-test-plan.md)):
+
+- **1-hop temporal adjacency policy evaluation (`edge_exists` over full 100-edge rolling buffer):** `434 ns` median (`437 ns` mean, `2.29M` evals/s).
+- **3-hop cyclic graph reachability policy evaluation (`reachable` over 100-edge fan-out with cycle):** `12.10 µs` median (`12.17 µs` mean, `81.8K` evals/s).
+- **Linux eBPF + control-plane harness (`./testing/linux-harness/run.sh`):** 8/8 suites passed — integration CRUD, proposal approval and release, 16-slot shadow test-policy cap, tag-matched immutable fetch, node ack (`published -> active`), negative security boundaries, L7 shadow sink overflow isolation, control-plane restart durability, and kernel `cgroup/connect4` BPF map capture.
+
+These measurements cover local microbenchmarks and single-pod container fixtures; they do not establish multi-node production capacity.
+
 ## Overview
 
 The experimental [runtime data workflow](docs/runtime-data.md) provides scoped,

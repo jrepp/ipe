@@ -149,10 +149,11 @@ test('legacy snapshots expose operation descriptions but cannot run unpinned evi
  const dom=await snapshot(data);try{const d=dom.window.document;assert.match(d.querySelector('#explanations').textContent,/Legacy operation/);assert.match(d.querySelector('#explanations').textContent,/Requirement fulfillment: Unknown/);assert.doesNotMatch(d.querySelector('#explanations').textContent,/fulfillment: satisfied/);assert.match(d.querySelector('#assessment-inputs').textContent,/no exact mapped operation revision/);assert.equal(d.querySelector('#assess-context'),null);}finally{dom.window.close();}
 });
 
-test('two primary journeys group details and cross-links select the correct journey',async()=>{
+test('primary journeys group details and cross-links select the correct journey',async()=>{
  const dom=await snapshot(fixture());try{const d=dom.window.document;
- assert.equal(d.querySelectorAll('[data-journey]').length,2);
+ assert.equal(d.querySelectorAll('[data-journey]').length,3);
  assert.equal(d.querySelector('[data-group=coverage]').hidden,true);
+ assert.equal(d.querySelector('[data-group=policy]').hidden,true);
  assert.equal(d.querySelector('#view-overview').hidden,false);
  d.querySelector('[data-journey=coverage]').click();
  assert.equal(d.querySelector('#view-governance').hidden,false);
@@ -176,5 +177,34 @@ test('failed connection shows one connection instruction and keeps token entry o
  assert.equal(d.querySelector('#notice').textContent,'');
  assert.equal(dom.window.getComputedStyle(d.querySelector('.workspace')).display,'none');
  assert.equal(d.querySelector('#run').disabled,true);
+ }finally{dom.window.close();}
+});
+
+test('policy and shadow journey renders replication, shadow sink, and rolling graph facts',async()=>{
+ const data=fixture();
+ data.policies={policies:[{id:'shadow_billing',title:'Shadow Billing',revision:2,document_digest:'sha256:abcdef123456',is_test_policy:true,replication_status:'active',targeting:{mode:'shadow',target_tags:{env:'prod',tier:'edge'},sample_rate_bps:2500},unsupported_sections:['sec_manual'],node_acks:{'edge-1':{node_id:'edge-1',synced:true,sampled_count:12,allow_count:10,deny_count:2}}}]};
+ data.proposals={proposals:[{id:'prop_1',policy_id:'prod_guard',base_revision:1,author:'agent-1',rationale:'Promote billing guard',status:'proposed',candidate_digest:'sha256:123456abcdef'}]};
+ data.sink_events=[{seq:1,observed_at:100,mode:'shadow',caller:'svc:api',target:'svc:billing',decision:'deny',evidence_deadline:null},{seq:2,observed_at:105,mode:'shadow',caller:'svc:api',target:'svc:auth',decision:'allow',evidence_deadline:400}];
+ data.sink_metrics='ipe_l7_requests_total 2\nipe_l7_sink_buffer_len 2\nipe_l7_sink_dropped_total 0\n';
+ data.adjacency={'svc:api':{revision:4,collection:'l7_calls',subject:'svc:api',truncated:true,edges:[{relation:'calls',object:'svc:auth',observed_at:105,expires_at:405,source_id:'l7-edge'}]}};
+ const dom=await snapshot(data);
+ try{
+  const d=dom.window.document;
+  d.querySelector('[data-journey=policy]').click();await tick();
+  assert.equal(d.querySelector('#view-policies').hidden,false);
+  assert.match(d.querySelector('#policies-list').textContent,/Shadow Billing/);
+  assert.match(d.querySelector('#policies-list').textContent,/Test slot/);
+  assert.match(d.querySelector('#policies-list').textContent,/edge-1 \(synced/);
+  assert.match(d.querySelector('#proposals-list').textContent,/prop_1 · prod_guard/);
+  d.querySelector('[data-group=policy] [data-view=shadow]').click();await tick();
+  assert.match(d.querySelector('#sink-metrics').textContent,/Requests/);
+  assert.ok(d.querySelector('#sink-viz svg'));
+  assert.match(d.querySelector('#sink-viz').textContent,/Policy executions by caller and target/);
+  assert.match(d.querySelector('#sink-events').textContent,/svc:api → svc:billing/);
+  d.querySelector('[data-group=policy] [data-view=graph]').click();await tick();
+  assert.ok(d.querySelector('#graph-viz svg'));
+  assert.match(d.querySelector('#graph-viz').textContent,/Temporal adjacency · svc:api/);
+  assert.match(d.querySelector('#graph-edges').textContent,/Truncated/);
+  assert.match(d.querySelector('#graph-edges').textContent,/svc:auth/);
  }finally{dom.window.close();}
 });

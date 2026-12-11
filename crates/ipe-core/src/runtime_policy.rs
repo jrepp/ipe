@@ -3,7 +3,8 @@
 //! This module is intentionally independent from the legacy parser. Policies
 //! must opt into `language 2`; parsing never falls back to the legacy grammar.
 
-use crate::runtime_facts::{FactSnapshot, ResolveError, Schema};
+use crate::runtime_facts::{FactSnapshot, ResolveError, Schema, Scope};
+use crate::temporal_adjacency::{AdjacencySnapshot, DEFAULT_MAX_VISITED};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -104,6 +105,19 @@ pub enum Expr {
         variable: String,
         list: Box<Expr>,
         where_clause: Option<Box<Expr>>,
+    },
+    EdgeExists {
+        collection: String,
+        subject: Box<Expr>,
+        relation: Box<Expr>,
+        object: Box<Expr>,
+    },
+    Reachable {
+        collection: String,
+        from: Box<Expr>,
+        relation: Box<Expr>,
+        to: Box<Expr>,
+        max_depth: Box<Expr>,
     },
 }
 
@@ -257,6 +271,19 @@ impl CompiledPolicy {
         now: i64,
         budget: EvalBudget,
     ) -> EvaluationResult {
+        self.evaluate_with_adjacency(input, snapshot, None, now, budget)
+    }
+
+    /// Evaluate against both the key-value fact snapshot and an optional
+    /// temporal adjacency snapshot for bounded graph predicates.
+    pub fn evaluate_with_adjacency(
+        &self,
+        input: &Value,
+        snapshot: &FactSnapshot,
+        adjacency: Option<(&Scope, &AdjacencySnapshot)>,
+        now: i64,
+        budget: EvalBudget,
+    ) -> EvaluationResult {
         if self.language_version != LANGUAGE_VERSION {
             return EvaluationResult {
                 outcome: PolicyOutcome::Indeterminate(PolicyFailure::InvalidPolicy(format!(
@@ -277,6 +304,8 @@ impl CompiledPolicy {
         let mut state = EvalState {
             input,
             policy_data: self.policy_data.as_ref().map(|data| &data.value),
+            adjacency,
+            now,
             budget,
             steps: 0,
             items: 0,
@@ -520,6 +549,17 @@ fn check_aggregate_names(
             locals.remove(variable);
             Ok(())
         },
+        Expr::EdgeExists { subject, relation, object, .. } => {
+            check_aggregate_names(subject, aliases, locals)?;
+            check_aggregate_names(relation, aliases, locals)?;
+            check_aggregate_names(object, aliases, locals)
+        },
+        Expr::Reachable { from, relation, to, max_depth, .. } => {
+            check_aggregate_names(from, aliases, locals)?;
+            check_aggregate_names(relation, aliases, locals)?;
+            check_aggregate_names(to, aliases, locals)?;
+            check_aggregate_names(max_depth, aliases, locals)
+        },
         Expr::Literal(_) | Expr::Path { .. } => Ok(()),
     }
 }
@@ -654,6 +694,47 @@ fn check_expr(
                 },
             }
         },
+        Expr::EdgeExists { subject, relation, object, .. } => {
+            require(
+                check_expr(subject, input, fact_schemas, bindings, locals, &Type::String)?,
+                &Type::String,
+                "edge_exists subject must be string",
+            )?;
+            require(
+                check_expr(relation, input, fact_schemas, bindings, locals, &Type::String)?,
+                &Type::String,
+                "edge_exists relation must be string",
+            )?;
+            require(
+                check_expr(object, input, fact_schemas, bindings, locals, &Type::String)?,
+                &Type::String,
+                "edge_exists object must be string",
+            )?;
+            Type::Bool
+        },
+        Expr::Reachable { from, relation, to, max_depth, .. } => {
+            require(
+                check_expr(from, input, fact_schemas, bindings, locals, &Type::String)?,
+                &Type::String,
+                "reachable from must be string",
+            )?;
+            require(
+                check_expr(relation, input, fact_schemas, bindings, locals, &Type::String)?,
+                &Type::String,
+                "reachable relation must be string",
+            )?;
+            require(
+                check_expr(to, input, fact_schemas, bindings, locals, &Type::String)?,
+                &Type::String,
+                "reachable to must be string",
+            )?;
+            require(
+                check_expr(max_depth, input, fact_schemas, bindings, locals, &Type::Int)?,
+                &Type::Int,
+                "reachable max_depth must be int",
+            )?;
+            Type::Bool
+        },
     };
     if *expected != Type::Unknown && got != *expected {
         return Err(type_error(format!("expected {expected:?}, got {got:?}")));
@@ -690,6 +771,8 @@ fn walk_type(mut ty: Type, segments: &[String]) -> Result<Type, PolicyCompileErr
 struct EvalState<'a> {
     input: &'a Value,
     policy_data: Option<&'a Value>,
+    adjacency: Option<(&'a Scope, &'a AdjacencySnapshot)>,
+    now: i64,
     budget: EvalBudget,
     steps: usize,
     items: usize,
@@ -859,6 +942,117 @@ impl EvalState<'_> {
                     AggregateKind::Count => Ok(Value::from(count as u64)),
                     AggregateKind::CountDistinct => Ok(Value::from(distinct.len() as u64)),
                 }
+            },
+            Expr::EdgeExists { collection, subject, relation, object } => {
+                let (scope, adj) = self
+                    .adjacency
+                    .ok_or_else(|| PolicyFailure::MissingFact { binding: collection.clone() })?;
+                if !adj.has_collection(scope, collection) {
+                    return Err(PolicyFailure::MissingFact { binding: collection.clone() });
+                }
+                let subject = match self.eval(subject)? {
+                    Value::String(s) => s,
+                    _ => {
+                        return Err(PolicyFailure::TypeMismatch(
+                            "edge_exists subject must be string".into(),
+                        ))
+                    },
+                };
+                let relation = match self.eval(relation)? {
+                    Value::String(s) => s,
+                    _ => {
+                        return Err(PolicyFailure::TypeMismatch(
+                            "edge_exists relation must be string".into(),
+                        ))
+                    },
+                };
+                let object = match self.eval(object)? {
+                    Value::String(s) => s,
+                    _ => {
+                        return Err(PolicyFailure::TypeMismatch(
+                            "edge_exists object must be string".into(),
+                        ))
+                    },
+                };
+                let lookup =
+                    adj.edge_exists(scope, collection, &subject, &relation, &object, self.now);
+                if let Some(deadline) = lookup.earliest_deadline {
+                    self.evidence_deadline =
+                        Some(self.evidence_deadline.map_or(deadline, |prior| prior.min(deadline)));
+                }
+                Ok(Value::Bool(lookup.matched))
+            },
+            Expr::Reachable {
+                collection,
+                from,
+                relation,
+                to,
+                max_depth,
+            } => {
+                let (scope, adj) = self
+                    .adjacency
+                    .ok_or_else(|| PolicyFailure::MissingFact { binding: collection.clone() })?;
+                if !adj.has_collection(scope, collection) {
+                    return Err(PolicyFailure::MissingFact { binding: collection.clone() });
+                }
+                let from = match self.eval(from)? {
+                    Value::String(s) => s,
+                    _ => {
+                        return Err(PolicyFailure::TypeMismatch(
+                            "reachable from must be string".into(),
+                        ))
+                    },
+                };
+                let relation = match self.eval(relation)? {
+                    Value::String(s) => s,
+                    _ => {
+                        return Err(PolicyFailure::TypeMismatch(
+                            "reachable relation must be string".into(),
+                        ))
+                    },
+                };
+                let to = match self.eval(to)? {
+                    Value::String(s) => s,
+                    _ => {
+                        return Err(PolicyFailure::TypeMismatch(
+                            "reachable to must be string".into(),
+                        ))
+                    },
+                };
+                let depth = match self.eval(max_depth)? {
+                    Value::Number(n) => {
+                        n.as_i64().and_then(|v| usize::try_from(v).ok()).ok_or_else(|| {
+                            PolicyFailure::TypeMismatch(
+                                "reachable max_depth must be a non-negative int".into(),
+                            )
+                        })?
+                    },
+                    _ => {
+                        return Err(PolicyFailure::TypeMismatch(
+                            "reachable max_depth must be int".into(),
+                        ))
+                    },
+                };
+                let max_visited = self.budget.max_collection_items.min(DEFAULT_MAX_VISITED);
+                let result = adj.reachable(
+                    scope,
+                    collection,
+                    &from,
+                    &relation,
+                    &to,
+                    depth,
+                    max_visited,
+                    self.now,
+                );
+                self.items = self.items.saturating_add(result.visited);
+                if result.budget_exceeded || self.items > self.budget.max_collection_items {
+                    return Err(PolicyFailure::BudgetExceeded);
+                }
+                if let Some(deadline) = result.earliest_deadline {
+                    self.evidence_deadline =
+                        Some(self.evidence_deadline.map_or(deadline, |prior| prior.min(deadline)));
+                }
+                Ok(Value::Bool(result.reachable))
             },
         }
     }
@@ -1225,6 +1419,16 @@ impl Parser {
             {
                 self.parse_aggregate(s)
             },
+            Token { kind: TokenKind::Ident(s), .. }
+                if s == "edge_exists" && self.peek_is(&TokenKind::LParen) =>
+            {
+                self.parse_edge_exists()
+            },
+            Token { kind: TokenKind::Ident(s), .. }
+                if s == "reachable" && self.peek_is(&TokenKind::LParen) =>
+            {
+                self.parse_reachable()
+            },
             Token { kind: TokenKind::Ident(root), .. } => {
                 let mut segments = Vec::new();
                 while self.peek_is(&TokenKind::Dot) {
@@ -1286,6 +1490,53 @@ impl Parser {
             variable,
             list: Box::new(list),
             where_clause,
+        })
+    }
+    fn take_string_literal(&mut self) -> Result<String, PolicyCompileError> {
+        match self.next().clone() {
+            Token { kind: TokenKind::String(s), .. } => Ok(s),
+            t => Err(parse_error(
+                t.line,
+                t.column,
+                format!("expected string literal, got {:?}", t.kind),
+            )),
+        }
+    }
+    fn parse_edge_exists(&mut self) -> Result<Expr, PolicyCompileError> {
+        self.expect(TokenKind::LParen)?;
+        let collection = self.take_string_literal()?;
+        self.expect(TokenKind::Comma)?;
+        let subject = self.parse_expr(0)?;
+        self.expect(TokenKind::Comma)?;
+        let relation = self.parse_expr(0)?;
+        self.expect(TokenKind::Comma)?;
+        let object = self.parse_expr(0)?;
+        self.expect(TokenKind::RParen)?;
+        Ok(Expr::EdgeExists {
+            collection,
+            subject: Box::new(subject),
+            relation: Box::new(relation),
+            object: Box::new(object),
+        })
+    }
+    fn parse_reachable(&mut self) -> Result<Expr, PolicyCompileError> {
+        self.expect(TokenKind::LParen)?;
+        let collection = self.take_string_literal()?;
+        self.expect(TokenKind::Comma)?;
+        let from = self.parse_expr(0)?;
+        self.expect(TokenKind::Comma)?;
+        let relation = self.parse_expr(0)?;
+        self.expect(TokenKind::Comma)?;
+        let to = self.parse_expr(0)?;
+        self.expect(TokenKind::Comma)?;
+        let max_depth = self.parse_expr(0)?;
+        self.expect(TokenKind::RParen)?;
+        Ok(Expr::Reachable {
+            collection,
+            from: Box::new(from),
+            relation: Box::new(relation),
+            to: Box::new(to),
+            max_depth: Box::new(max_depth),
         })
     }
     fn take_duration(&mut self) -> Result<u64, PolicyCompileError> {
@@ -1876,5 +2127,97 @@ requires true or a.value.approvers in []
             PolicyOutcome::Allow
         );
         assert!(matches!(CompiledPolicy::compile("language 2\npolicy Aggregate: \"aggregate\"\ntriggers when true\nrequires count_distinct(x for x in input) == \"1\"\n", &env), Err(PolicyCompileError::Type(_))));
+    }
+
+    #[test]
+    fn evaluates_temporal_adjacency_predicates() {
+        use crate::temporal_adjacency::{
+            AdjacencyCollectionConfig, EdgeEvent, EdgeEventKind, TemporalAdjacencyStore,
+        };
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "caller".into(),
+            crate::runtime_facts::FieldSchema { schema: Schema::String, optional: false },
+        );
+        fields.insert(
+            "target".into(),
+            crate::runtime_facts::FieldSchema { schema: Schema::String, optional: false },
+        );
+        let env = CompileEnvironment::new(Schema::Record { fields });
+        let policy = CompiledPolicy::compile(
+            r#"language 2
+policy GraphGuard: "Require observed L7 call path"
+triggers when true
+requires edge_exists("l7_calls", input.caller, "calls", "svc:auth") and reachable("l7_calls", input.caller, "calls", input.target, 3)
+"#,
+            &env,
+        )
+        .unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let kv_store = crate::runtime_facts::FactStore::open(dir.path()).unwrap();
+        let scope = Scope::new("acme", "prod");
+        let kv_snap = kv_store.snapshot(scope.clone());
+
+        // Missing adjacency snapshot fails closed (Indeterminate).
+        let input = serde_json::json!({"caller": "svc:api", "target": "svc:db"});
+        assert!(matches!(
+            policy.evaluate(&input, &kv_snap, 100, EvalBudget::default()).outcome,
+            PolicyOutcome::Indeterminate(PolicyFailure::MissingFact { .. })
+        ));
+
+        let adj_store = TemporalAdjacencyStore::new();
+        adj_store
+            .register_collection(scope.clone(), "l7_calls", AdjacencyCollectionConfig::default())
+            .unwrap();
+        adj_store
+            .append(EdgeEvent {
+                scope: scope.clone(),
+                collection: "l7_calls".into(),
+                source_id: "edge-1".into(),
+                seq: 1,
+                observed_at: 100,
+                expires_at: 200,
+                subject: "svc:api".into(),
+                relation: "calls".into(),
+                object: "svc:auth".into(),
+                kind: EdgeEventKind::Assert,
+            })
+            .unwrap();
+        adj_store
+            .append(EdgeEvent {
+                scope: scope.clone(),
+                collection: "l7_calls".into(),
+                source_id: "edge-1".into(),
+                seq: 2,
+                observed_at: 100,
+                expires_at: 180,
+                subject: "svc:auth".into(),
+                relation: "calls".into(),
+                object: "svc:db".into(),
+                kind: EdgeEventKind::Assert,
+            })
+            .unwrap();
+
+        let adj_snap = adj_store.snapshot();
+        let res = policy.evaluate_with_adjacency(
+            &input,
+            &kv_snap,
+            Some((&scope, &adj_snap)),
+            120,
+            EvalBudget::default(),
+        );
+        assert_eq!(res.outcome, PolicyOutcome::Allow);
+        assert_eq!(res.evidence_deadline, Some(180));
+
+        // After edge expiry at t=180, predicate evaluates to Deny.
+        let expired = policy.evaluate_with_adjacency(
+            &input,
+            &kv_snap,
+            Some((&scope, &adj_snap)),
+            180,
+            EvalBudget::default(),
+        );
+        assert_eq!(expired.outcome, PolicyOutcome::Deny);
     }
 }

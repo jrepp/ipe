@@ -9,10 +9,11 @@ mod domain;
 mod explanations;
 mod model;
 mod outcomes;
+mod proposals;
 mod revisions;
 use crate::script::ScriptAdapter;
 use axum::{
-    extract::{DefaultBodyLimit, Path as ApiPath, State},
+    extract::{DefaultBodyLimit, Path as ApiPath, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::Html,
     routing::{get, post, put},
@@ -180,6 +181,8 @@ struct Installed {
 struct Store {
     next_run: u64,
     integrations: BTreeMap<String, Installed>,
+    #[serde(default)]
+    control_plane: proposals::ProposalStore,
 }
 pub struct Host {
     config: Config,
@@ -427,7 +430,27 @@ impl Host {
             .route("/v1/host/capabilities", get(capabilities))
             .route("/v1/host/record-schema", get(record_schema))
             .route("/v1/integrations", get(list))
-            .route("/v1/integrations/{id}", put(install).get(installation))
+            .route(
+                "/v1/integrations/{id}",
+                put(install)
+                    .get(installation)
+                    .patch(patch_integration)
+                    .delete(delete_integration),
+            )
+            .route("/v1/policies", get(policy_list))
+            .route("/v1/policies/fetch", get(policy_fetch))
+            .route("/v1/policies/{id}", put(policy_upsert).get(policy_detail).delete(policy_delete))
+            .route("/v1/policies/{id}/revisions/{revision}", get(policy_immutable_revision))
+            .route("/v1/policies/{id}/ack", post(policy_ack))
+            .route("/v1/policies/{id}/revoke", post(policy_revoke))
+            .route("/v1/test-policies/{id}", put(test_policy_upsert))
+            .route("/v1/proposals", get(proposal_list).post(proposal_create))
+            .route("/v1/proposals/{id}", get(proposal_detail))
+            .route("/v1/proposals/{id}/dry-run", post(proposal_dry_run))
+            .route("/v1/proposals/{id}/approve", post(proposal_approve))
+            .route("/v1/proposals/{id}/reject", post(proposal_reject))
+            .route("/v1/proposals/{id}/release", post(proposal_release))
+            .route("/v1/proposals/{id}/publish", post(proposal_publish))
             .route("/v1/integrations/{id}/runs", post(start).get(history))
             .route("/v1/integrations/{id}/records", get(records))
             .route("/v1/integrations/{id}/outcomes", get(outcome_archive))
@@ -1330,6 +1353,784 @@ async fn records(
         json!({"integration_id":id,"as_of":now(),"records":installed.current.iter().map(|r|json!({"record":r,"expired":r.expires_at.is_some_and(|t|t<=now())})).collect::<Vec<_>>(),"publication":false}),
     ))
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstallationPatch {
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    operations: Option<Vec<String>>,
+    #[serde(default)]
+    input: Option<Value>,
+    #[serde(default)]
+    interval_seconds: Option<u64>,
+    #[serde(default)]
+    enabled: Option<bool>,
+    #[serde(default)]
+    fact_ttl_seconds: Option<u64>,
+    #[serde(default)]
+    output_kinds: Option<Vec<String>>,
+}
+
+async fn patch_integration(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let patch: InstallationPatch =
+        ipe_json::parse(&bytes).map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_patch"))?;
+    let current = {
+        let store = host.store.lock().await;
+        store
+            .integrations
+            .get(&id)
+            .ok_or_else(|| error(StatusCode::NOT_FOUND, "integration_unavailable"))?
+            .package
+            .clone()
+    };
+    let merged = Installation {
+        source: patch.source.unwrap_or(current.source),
+        operations: patch.operations.unwrap_or(current.operations),
+        input: patch.input.unwrap_or(current.input),
+        interval_seconds: patch.interval_seconds.unwrap_or(current.interval_seconds),
+        enabled: patch.enabled.unwrap_or(current.enabled),
+        fact_ttl_seconds: patch.fact_ttl_seconds.unwrap_or(current.fact_ttl_seconds),
+        output_kinds: patch.output_kinds.unwrap_or(current.output_kinds),
+    };
+    let digest = host.install(&id, merged).await.map_err(|code| {
+        let status = match code {
+            "integration_busy" => StatusCode::CONFLICT,
+            _ => StatusCode::BAD_REQUEST,
+        };
+        error(status, code)
+    })?;
+    Ok(Json(json!({"integration_id": id, "adapter_digest": digest, "updated": true})))
+}
+
+async fn delete_integration(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let mut store = host.store.lock().await;
+    let installed = store
+        .integrations
+        .get(&id)
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "integration_unavailable"))?;
+    if installed.runs.iter().any(|r| r.status == "running") {
+        return Err(error(StatusCode::CONFLICT, "integration_busy"));
+    }
+    let prior = store.clone();
+    store.integrations.remove(&id);
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    host.adapters.lock().await.remove(&id);
+    Ok(Json(json!({"integration_id": id, "deleted": true})))
+}
+
+async fn policy_list(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let store = host.store.lock().await;
+    let policies: Vec<Value> = store
+        .control_plane
+        .policies
+        .values()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "revision": p.revision,
+                "updated_at": p.updated_at,
+                "title": p.document.title,
+                "document_digest": p.document_digest,
+                "published_revision": p.published_revision,
+                "is_test_policy": p.is_test_policy,
+                "targeting": p.targeting,
+                "replication_status": p.replication_status,
+                "node_acks": p.node_acks,
+                "unsupported_sections": p.document.unsupported_section_ids(),
+            })
+        })
+        .collect();
+    Ok(Json(json!({"policies": policies})))
+}
+
+async fn policy_upsert(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    if !name(&id) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid_policy_id"));
+    }
+    let doc: proposals::PolicyDocumentDraft = ipe_json::parse(&bytes)
+        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_policy_document"))?;
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let authored = store
+        .control_plane
+        .upsert_policy(&id, doc, now())
+        .map_err(|code| error(StatusCode::BAD_REQUEST, code))?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({"policy": authored})))
+}
+
+async fn policy_detail(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let store = host.store.lock().await;
+    let policy = store
+        .control_plane
+        .policies
+        .get(&id)
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "policy_unavailable"))?;
+    Ok(Json(json!({"policy": policy})))
+}
+
+async fn policy_delete(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    store.control_plane.delete_policy(&id).map_err(|code| {
+        let status = match code {
+            "policy_unavailable" => StatusCode::NOT_FOUND,
+            "policy_published" => StatusCode::CONFLICT,
+            _ => StatusCode::BAD_REQUEST,
+        };
+        error(status, code)
+    })?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({"policy_id": id, "deleted": true})))
+}
+
+async fn proposal_list(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let store = host.store.lock().await;
+    let items: Vec<&proposals::ChangeProposal> = store.control_plane.proposals.values().collect();
+    Ok(Json(json!({"proposals": items})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateProposalRequest {
+    policy_id: String,
+    base_revision: u64,
+    author: String,
+    rationale: String,
+    candidate: proposals::PolicyDocumentDraft,
+    #[serde(default)]
+    submit: bool,
+}
+
+async fn proposal_create(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<(StatusCode, Json<Value>), ApiError> {
+    host.authorize(&headers)?;
+    let req: CreateProposalRequest =
+        ipe_json::parse(&bytes).map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_proposal"))?;
+    if !name(&req.policy_id) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid_policy_id"));
+    }
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let proposal = store
+        .control_plane
+        .create_proposal(
+            proposals::NewProposal {
+                policy_id: req.policy_id,
+                base_revision: req.base_revision,
+                author: req.author,
+                rationale: req.rationale,
+                candidate: req.candidate,
+                submit: req.submit,
+            },
+            now(),
+        )
+        .map_err(|code| {
+            let status = if code == "stale_base_revision" {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            error(status, code)
+        })?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok((StatusCode::CREATED, Json(json!({"proposal": proposal}))))
+}
+
+async fn proposal_detail(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let store = host.store.lock().await;
+    let proposal = store
+        .control_plane
+        .proposals
+        .get(&id)
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "proposal_unavailable"))?;
+    Ok(Json(json!({"proposal": proposal})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewRequest {
+    reviewer: String,
+    #[serde(default)]
+    comment: String,
+}
+
+async fn proposal_approve(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let req: ReviewRequest =
+        ipe_json::parse(&bytes).map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_review"))?;
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let proposal = store
+        .control_plane
+        .decide_proposal(&id, true, req.reviewer, req.comment, now())
+        .map_err(|code| {
+            let status = match code {
+                "proposal_unavailable" => StatusCode::NOT_FOUND,
+                "proposal_not_reviewable" => StatusCode::CONFLICT,
+                _ => StatusCode::BAD_REQUEST,
+            };
+            error(status, code)
+        })?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({"proposal": proposal})))
+}
+
+async fn proposal_reject(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let req: ReviewRequest =
+        ipe_json::parse(&bytes).map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_review"))?;
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let proposal = store
+        .control_plane
+        .decide_proposal(&id, false, req.reviewer, req.comment, now())
+        .map_err(|code| {
+            let status = match code {
+                "proposal_unavailable" => StatusCode::NOT_FOUND,
+                "proposal_not_reviewable" => StatusCode::CONFLICT,
+                _ => StatusCode::BAD_REQUEST,
+            };
+            error(status, code)
+        })?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({"proposal": proposal})))
+}
+
+fn validate_data_plane_url(raw: &str) -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(raw).map_err(|_| "invalid_target_url")?;
+    let is_loopback = url
+        .host_str()
+        .is_some_and(|h| h == "127.0.0.1" || h == "localhost" || h == "[::1]");
+    if url.scheme() == "https" || (url.scheme() == "http" && is_loopback) {
+        Ok(url)
+    } else {
+        Err("unsafe_target_url")
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DryRunRequest {
+    #[serde(default)]
+    data_plane_url: Option<String>,
+    #[serde(default)]
+    tenant: Option<String>,
+    #[serde(default)]
+    environment: Option<String>,
+    #[serde(default)]
+    bearer_token_env: Option<String>,
+    #[serde(default)]
+    input: Option<Value>,
+}
+
+async fn proposal_dry_run(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let req: DryRunRequest = if bytes.is_empty() {
+        DryRunRequest {
+            data_plane_url: None,
+            tenant: None,
+            environment: None,
+            bearer_token_env: None,
+            input: None,
+        }
+    } else {
+        ipe_json::parse(&bytes).map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_dry_run"))?
+    };
+
+    let candidate = {
+        let store = host.store.lock().await;
+        store
+            .control_plane
+            .proposals
+            .get(&id)
+            .ok_or_else(|| error(StatusCode::NOT_FOUND, "proposal_unavailable"))?
+            .candidate
+            .clone()
+    };
+
+    let unsupported = candidate.unsupported_section_ids();
+    let (mode, dp_response, ok) = if let Some(base_url) = req.data_plane_url {
+        let base = validate_data_plane_url(&base_url)
+            .map_err(|code| error(StatusCode::BAD_REQUEST, code))?;
+        let tenant = req
+            .tenant
+            .filter(|s| name(s))
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid_scope"))?;
+        let environment = req
+            .environment
+            .filter(|s| name(s))
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid_scope"))?;
+        let endpoint = base
+            .join(&format!("/v1/scopes/{tenant}/{environment}/policies/test"))
+            .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_target_url"))?;
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "http_client_failed"))?;
+        let body_bytes = serde_json::to_vec(&json!({
+            "document": candidate,
+            "input": req.input.unwrap_or_else(|| json!({})),
+        }))
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "encode_failed"))?;
+        let mut request = client
+            .post(endpoint)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body_bytes);
+        if let Some(env_name) = req.bearer_token_env {
+            let token = std::env::var(&env_name)
+                .map_err(|_| error(StatusCode::BAD_REQUEST, "missing_target_token"))?;
+            request = request.bearer_auth(token);
+        }
+        let resp = request
+            .send()
+            .await
+            .map_err(|_| error(StatusCode::BAD_GATEWAY, "data_plane_unreachable"))?;
+        let ok = resp.status().is_success();
+        let body: Value = resp
+            .bytes()
+            .await
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_else(|| json!({}));
+        ("data_plane_test".to_owned(), Some(body), ok)
+    } else {
+        ("local_validation".to_owned(), None, true)
+    };
+
+    let report = proposals::DryRunReport {
+        run_at: now(),
+        mode,
+        unsupported_sections: unsupported,
+        data_plane_response: dp_response,
+        ok,
+    };
+
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let proposal = store
+        .control_plane
+        .record_dry_run(&id, report)
+        .map_err(|code| error(StatusCode::NOT_FOUND, code))?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({"proposal": proposal})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublishProposalRequest {
+    data_plane_url: String,
+    tenant: String,
+    environment: String,
+    #[serde(default)]
+    bearer_token_env: Option<String>,
+    #[serde(default)]
+    expected_revision: Option<u64>,
+}
+
+async fn proposal_publish(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let req: PublishProposalRequest =
+        ipe_json::parse(&bytes).map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_publish"))?;
+    let base = validate_data_plane_url(&req.data_plane_url)
+        .map_err(|code| error(StatusCode::BAD_REQUEST, code))?;
+    if !name(&req.tenant) || !name(&req.environment) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid_scope"));
+    }
+
+    let (policy_id, candidate, candidate_digest) = {
+        let store = host.store.lock().await;
+        let proposal = store
+            .control_plane
+            .proposals
+            .get(&id)
+            .ok_or_else(|| error(StatusCode::NOT_FOUND, "proposal_unavailable"))?;
+        if proposal.status != proposals::ProposalStatus::Approved {
+            return Err(error(StatusCode::CONFLICT, "proposal_not_approved"));
+        }
+        (
+            proposal.policy_id.clone(),
+            proposal.candidate.clone(),
+            proposal.candidate_digest.clone(),
+        )
+    };
+
+    let endpoint = base
+        .join(&format!(
+            "/v1/scopes/{}/{}/policies/{policy_id}/revisions",
+            req.tenant, req.environment
+        ))
+        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_target_url"))?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "http_client_failed"))?;
+    let mut payload = json!({
+        "document": candidate,
+    });
+    if let Some(expected) = req.expected_revision {
+        payload["expected_revision"] = json!(expected);
+    }
+    let body_bytes = serde_json::to_vec(&payload)
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "encode_failed"))?;
+    let mut request = client
+        .post(endpoint)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(body_bytes);
+    if let Some(env_name) = req.bearer_token_env {
+        let token = std::env::var(&env_name)
+            .map_err(|_| error(StatusCode::BAD_REQUEST, "missing_target_token"))?;
+        request = request.bearer_auth(token);
+    }
+    let resp = request
+        .send()
+        .await
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "data_plane_unreachable"))?;
+    if !resp.status().is_success() {
+        let status = if resp.status() == reqwest::StatusCode::CONFLICT {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        return Err(error(status, "data_plane_publish_rejected"));
+    }
+    let body: Value = resp
+        .bytes()
+        .await
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({}));
+    let data_plane_revision = body.get("revision").and_then(Value::as_u64);
+
+    let receipt = proposals::PublishReceipt {
+        published_at: now(),
+        target_url: req.data_plane_url,
+        tenant: req.tenant,
+        environment: req.environment,
+        data_plane_revision,
+        document_digest: candidate_digest,
+    };
+
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let proposal = store
+        .control_plane
+        .mark_published(&id, receipt, now())
+        .map_err(|code| error(StatusCode::CONFLICT, code))?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({"proposal": proposal})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TestPolicyUpsertRequest {
+    document: proposals::PolicyDocumentDraft,
+    #[serde(default)]
+    targeting: proposals::PolicyTargeting,
+}
+
+async fn test_policy_upsert(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    if !name(&id) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid_policy_id"));
+    }
+    let req: TestPolicyUpsertRequest = ipe_json::parse(&bytes)
+        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_test_policy"))?;
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let authored = store
+        .control_plane
+        .upsert_test_policy(&id, req.document, req.targeting, now())
+        .map_err(|code| {
+            let status = match code {
+                "test_policy_limit" | "policy_is_not_test_slot" => StatusCode::CONFLICT,
+                _ => StatusCode::BAD_REQUEST,
+            };
+            error(status, code)
+        })?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({
+        "policy": authored,
+        "max_test_policies": proposals::MAX_TEST_POLICIES,
+    })))
+}
+
+#[derive(Deserialize)]
+struct PolicyFetchQuery {
+    #[serde(default)]
+    tags: Option<String>,
+}
+
+fn parse_tag_query(raw: Option<&str>) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let Some(s) = raw else {
+        return map;
+    };
+    for pair in s.split(',') {
+        let pair = pair.trim();
+        if let Some((k, v)) = pair.split_once(':').or_else(|| pair.split_once('=')) {
+            let k = k.trim();
+            let v = v.trim();
+            if !k.is_empty() && !v.is_empty() {
+                map.insert(k.to_owned(), v.to_owned());
+            }
+        }
+    }
+    map
+}
+
+async fn policy_fetch(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    Query(query): Query<PolicyFetchQuery>,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let node_tags = parse_tag_query(query.tags.as_deref());
+    let store = host.store.lock().await;
+    let revisions = store.control_plane.fetch_for_tags(&node_tags);
+    Ok(Json(json!({
+        "as_of": now(),
+        "node_tags": node_tags,
+        "policies": revisions,
+    })))
+}
+
+async fn policy_immutable_revision(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath((id, revision)): ApiPath<(String, u64)>,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let store = host.store.lock().await;
+    let rev = store
+        .control_plane
+        .get_immutable_revision(&id, revision)
+        .map_err(|code| error(StatusCode::NOT_FOUND, code))?;
+    Ok(Json(json!({"revision": rev})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PolicyAckRequest {
+    node_id: String,
+    #[serde(default)]
+    tags: BTreeMap<String, String>,
+    revision: u64,
+    document_digest: String,
+    #[serde(default)]
+    mode: proposals::PolicyMode,
+    #[serde(default)]
+    sampled_count: u64,
+    #[serde(default)]
+    allow_count: u64,
+    #[serde(default)]
+    deny_count: u64,
+}
+
+async fn policy_ack(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let req: PolicyAckRequest =
+        ipe_json::parse(&bytes).map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_ack"))?;
+    let ack = proposals::NodeAck {
+        node_id: req.node_id,
+        tags: req.tags,
+        revision: req.revision,
+        document_digest: req.document_digest,
+        mode: req.mode,
+        sampled_count: req.sampled_count,
+        allow_count: req.allow_count,
+        deny_count: req.deny_count,
+        last_seen_at: now(),
+        synced: false,
+    };
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let policy = store.control_plane.ack_node(&id, ack, now()).map_err(|code| {
+        let status = match code {
+            "policy_unavailable" => StatusCode::NOT_FOUND,
+            _ => StatusCode::BAD_REQUEST,
+        };
+        error(status, code)
+    })?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({
+        "policy_id": policy.id,
+        "replication_status": policy.replication_status,
+        "node_acks": policy.node_acks,
+    })))
+}
+
+async fn policy_revoke(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let policy = store
+        .control_plane
+        .revoke_policy(&id)
+        .map_err(|code| error(StatusCode::NOT_FOUND, code))?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({
+        "policy_id": policy.id,
+        "replication_status": policy.replication_status,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReleaseProposalRequest {
+    #[serde(default)]
+    targeting: proposals::PolicyTargeting,
+}
+
+async fn proposal_release(
+    State(host): State<Arc<Host>>,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<String>,
+    bytes: axum::body::Bytes,
+) -> std::result::Result<Json<Value>, ApiError> {
+    host.authorize(&headers)?;
+    let req: ReleaseProposalRequest = if bytes.is_empty() {
+        ReleaseProposalRequest {
+            targeting: proposals::PolicyTargeting::default(),
+        }
+    } else {
+        ipe_json::parse(&bytes)
+            .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid_release_request"))?
+    };
+    let mut store = host.store.lock().await;
+    let prior = store.clone();
+    let (proposal, immutable) = store
+        .control_plane
+        .release_proposal(&id, req.targeting, now())
+        .map_err(|code| {
+            let status = match code {
+                "proposal_unavailable" => StatusCode::NOT_FOUND,
+                "proposal_not_approved" => StatusCode::CONFLICT,
+                _ => StatusCode::BAD_REQUEST,
+            };
+            error(status, code)
+        })?;
+    if let Err(code) = persist(&host.config.state_dir, &store).await {
+        *store = prior;
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, code));
+    }
+    Ok(Json(json!({
+        "proposal": proposal,
+        "immutable_revision": immutable,
+    })))
+}
+
 pub async fn serve(config: Config) -> Result<()> {
     let address = config.listen;
     let host = Host::new(config).await?;
@@ -1363,6 +2164,8 @@ mod model_tests;
 mod product_ship_provenance_tests;
 #[cfg(test)]
 mod product_ship_tests;
+#[cfg(test)]
+mod proposal_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -193,3 +193,18 @@ approval of the complete dependency graph, safe extraction, module bundling and
 native-addon/Node API rejection still need implementation before cached packages
 can be used by sandbox adapters. Registry credentials and installation tools must
 remain outside the integration workload. Current guests still have no imports.
+
+## Control-plane and fact-sink client SDKs
+
+Outside the collector sandbox, IPE provides literate, type-safe client SDKs for
+the control-plane API and the L7 edge fact sink:
+
+| SDK | Location | Surface covered |
+| --- | --- | --- |
+| Rust control-plane client | [`crates/ipe-integration/src/client.rs`](../crates/ipe-integration/src/client.rs) | `ControlPlaneClient`, `PolicyDocumentBuilder`, `PolicyTargeting`, `IntegrationPatch`, fixed test-policy slots, change proposals, immutable tag-matched fetch, and node acknowledgments. |
+| Rust L7 edge and fact-sink client | [`crates/ipe-server/src/l7_edge.rs`](../crates/ipe-server/src/l7_edge.rs) | `L7EdgeClient` for shadow/enforced L7 checks, rolling adjacency inspection, NDJSON sink scraping, and Prometheus metrics scraping. |
+| TypeScript control-plane and sink client | [`testing/integration/control-plane-sdk.ts`](../testing/integration/control-plane-sdk.ts) | `ControlPlaneClient`, `PolicyDocumentBuilder`, `PolicyTargetingBuilder`, and `FactSinkClient` (`scrapeNdjson`, `scrapeMetrics`). |
+
+Normal-case integration tests run through these typed SDKs. Raw HTTP and JSON
+tests remain reserved for negative boundary checks such as duplicate JSON keys,
+unknown fields, and authentication failures.
