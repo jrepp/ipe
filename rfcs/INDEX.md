@@ -181,3 +181,4 @@ Links to relevant documentation, papers, prior art.
 **Last updated:** 2026-10-18
 
 - [RFC 019: Cohesive monorepo](../docs-cms/rfcs/rfc-019-cohesive-monorepo.md) — Draft repository cleanup design and verification criteria.
+- [RFC 020: Kubernetes deployment: Helm chart and operator](../docs-cms/rfcs/rfc-020-kubernetes-deployment.md) — Draft deployment design: runtime image, replacement chart, and a reconciliation operator.

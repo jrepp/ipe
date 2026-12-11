@@ -34,7 +34,7 @@ No individual owners, schedule, or approval are assigned here.
 
 | Need | Status | Next review or evidence | Source |
 | --- | --- | --- | --- |
-| Release and deployment | Open | Define supported artifacts, configuration, upgrades, rollback, and current deployment profiles. | [Workload review](../../memos/memo-005-workload-structure.md#prioritized-work) |
+| Release and deployment | Draft | Define supported artifacts, configuration, upgrades, rollback, and current deployment profiles. | [Workload review](../../memos/memo-005-workload-structure.md#prioritized-work), [RFC 020](../../rfcs/rfc-020-kubernetes-deployment.md) |
 | Coverage and legacy test harnesses | Open | Measure the reported gaps and repair misleading checks without reducing standards. | [RFC 019](../../rfcs/rfc-019-cohesive-monorepo.md#remaining-review-work) |
 | Documentation and site | Foundation exists | Keep the validated site, guide paths, design records, and historical archive coherent. | [PRD 005](../../prd/prd-005-product-site-and-delivery.md), [documentation conventions](documentation-conventions.md) |
 
