@@ -37,13 +37,13 @@
         }
 
         h1 {
-            font-size: 2.5em;
+            font-size: var(--text-hero);
             margin-bottom: 10px;
             text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
         }
 
         .subtitle {
-            font-size: 1.2em;
+            font-size: var(--text-lg);
             opacity: 0.9;
         }
 
@@ -70,7 +70,7 @@
 
         .control-group label {
             font-weight: 600;
-            font-size: 0.9em;
+            font-size: var(--text-sm);
             color: #555;
         }
 
@@ -78,7 +78,7 @@
             padding: 10px 15px;
             border: 2px solid #667eea;
             border-radius: 8px;
-            font-size: 1em;
+            font-size: var(--text-base);
             cursor: pointer;
             transition: all 0.3s;
         }
@@ -108,7 +108,7 @@
         }
 
         .chart-title {
-            font-size: 1.4em;
+            font-size: var(--text-lg);
             font-weight: 700;
             margin-bottom: 15px;
             color: #667eea;
@@ -136,19 +136,19 @@
         }
 
         .axis-label {
-            font-size: 1.2em;
+            font-size: var(--text-lg);
             fill: #666;
             font-weight: 600;
         }
 
         /* Make all SVG text larger */
         svg text {
-            font-size: 13px !important;
+            font-size: var(--text-xs) !important;
             fill: #444;
         }
 
         svg .tick text {
-            font-size: 12px !important;
+            font-size: var(--text-xs) !important;
         }
 
         /* Warp-in animation for charts */
@@ -215,7 +215,7 @@
             pointer-events: none;
             opacity: 0;
             transition: opacity 0.3s;
-            font-size: 0.9em;
+            font-size: var(--text-sm);
             max-width: 300px;
             z-index: 1000;
         }
@@ -237,20 +237,20 @@
         }
 
         .stat-value {
-            font-size: 2.5em;
+            font-size: var(--text-hero);
             font-weight: 700;
             margin: 10px 0;
         }
 
         .stat-label {
-            font-size: 0.9em;
+            font-size: var(--text-sm);
             opacity: 0.9;
         }
 
         .loading {
             text-align: center;
             padding: 100px;
-            font-size: 1.5em;
+            font-size: var(--text-xl);
             color: #667eea;
         }
 
@@ -258,7 +258,7 @@
             text-align: center;
             padding: 50px;
             color: #dc3545;
-            font-size: 1.2em;
+            font-size: var(--text-lg);
         }
 
         .legend {
@@ -326,16 +326,16 @@
             }
 
             h1 {
-                font-size: 1.8em;
+                font-size: var(--text-2xl);
             }
 
             .subtitle {
-                font-size: 1em;
+                font-size: var(--text-base);
             }
 
             .back-link {
                 padding: 8px 14px;
-                font-size: 0.85em;
+                font-size: var(--text-sm);
             }
 
             .dashboard {
@@ -353,11 +353,11 @@
             }
 
             .stat-value {
-                font-size: 2em;
+                font-size: var(--text-2xl);
             }
 
             .stat-label {
-                font-size: 0.8em;
+                font-size: var(--text-xs);
             }
 
             .chart-container {
@@ -366,7 +366,7 @@
             }
 
             .chart-title {
-                font-size: 1.1em;
+                font-size: var(--text-base);
                 margin-bottom: 10px;
             }
 
@@ -375,7 +375,7 @@
             }
 
             svg text {
-                font-size: 11px !important;
+                font-size: var(--text-xs) !important;
             }
 
             .controls {
@@ -408,17 +408,17 @@
             }
 
             h1 {
-                font-size: 1.3em;
+                font-size: var(--text-lg);
                 margin-bottom: 5px;
             }
 
             .subtitle {
-                font-size: 0.9em;
+                font-size: var(--text-sm);
             }
 
             .back-link {
                 padding: 6px 12px;
-                font-size: 0.8em;
+                font-size: var(--text-xs);
                 margin-top: 10px;
             }
 
@@ -437,11 +437,11 @@
             }
 
             .stat-value {
-                font-size: 1.6em;
+                font-size: var(--text-xl);
             }
 
             .stat-label {
-                font-size: 0.75em;
+                font-size: var(--text-xs);
             }
 
             .chart-container {
@@ -450,7 +450,7 @@
             }
 
             .chart-title {
-                font-size: 1em;
+                font-size: var(--text-base);
                 margin-bottom: 8px;
                 padding-bottom: 6px;
             }
@@ -466,16 +466,16 @@
             }
 
             svg text {
-                font-size: 9px !important;
+                font-size: var(--text-xs) !important;
             }
 
             svg .tick text {
-                font-size: 8px !important;
+                font-size: var(--text-xs) !important;
             }
 
             button {
                 padding: 10px 15px;
-                font-size: 0.9em;
+                font-size: var(--text-sm);
                 width: 100%;
             }
 
@@ -485,24 +485,24 @@
             }
 
             .control-group label {
-                font-size: 0.85em;
+                font-size: var(--text-sm);
             }
 
             select {
                 padding: 8px 10px;
-                font-size: 0.85em;
+                font-size: var(--text-sm);
                 width: 100%;
             }
 
             .tooltip {
                 max-width: 250px;
-                font-size: 0.8em;
+                font-size: var(--text-xs);
                 padding: 10px 14px;
             }
 
             /* Table responsiveness */
             table {
-                font-size: 0.85em;
+                font-size: var(--text-sm);
             }
 
             th, td {

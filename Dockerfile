@@ -18,6 +18,7 @@ COPY crates ./crates
 COPY vendor ./vendor
 COPY tools/integration-host ./tools/integration-host
 COPY tools/github-contract ./tools/github-contract
+COPY design/tokens.css ./design/tokens.css
 COPY licenses ./licenses
 
 RUN cargo build --locked --release \

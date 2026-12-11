@@ -648,7 +648,14 @@ pub async fn write_report(
         .replace('<', "\\u003c")
         .replace('>', "\\u003e");
     let standalone = include_str!("../../../tools/github-contract/index.html")
-        .replace("<link rel=\"stylesheet\" href=\"style.css\">", &format!("<style>{}</style>",include_str!("../../../tools/github-contract/style.css")))
+        .replace(
+            "<link rel=\"stylesheet\" href=\"tokens.css\">",
+            &format!("<style>{}</style>", include_str!("../../../design/tokens.css")),
+        )
+        .replace(
+            "<link rel=\"stylesheet\" href=\"style.css\">",
+            &format!("<style>{}</style>", include_str!("../../../tools/github-contract/style.css")),
+        )
         .replace("<script src=\"view.js\"></script>", &format!("<script id=\"capture-data\" type=\"application/json\">{embedded}</script><script>{}</script>",include_str!("../../../tools/github-contract/view.js")));
     let directory = directory.to_path_buf();
     tokio::task::spawn_blocking(move || {
@@ -660,6 +667,7 @@ pub async fn write_report(
         for (name, text) in [
             ("index.html", include_str!("../../../tools/github-contract/index.html")),
             ("view.js", include_str!("../../../tools/github-contract/view.js")),
+            ("tokens.css", include_str!("../../../design/tokens.css")),
             ("style.css", include_str!("../../../tools/github-contract/style.css")),
         ] {
             std::fs::write(directory.join(name), text).map_err(|_| ReportError::WriteFailed)?;

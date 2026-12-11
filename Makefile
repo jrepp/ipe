@@ -1,6 +1,6 @@
 DOCUCHANGO ?= uvx docuchango==1.20.0
 
-.PHONY: release test-verbose test-default fmt-check perf watch dev pre-commit ci repo-check help build test bench lint fmt check clean install-tools coverage audit fuzz docs docs-site docs-serve docs-check docs-cms-check runtime-acceptance policy-acceptance
+.PHONY: release test-verbose test-default fmt-check perf watch dev pre-commit ci repo-check web-check help build test bench lint fmt check clean install-tools coverage audit fuzz docs docs-site docs-serve docs-check docs-cms-check runtime-acceptance policy-acceptance
 
 # One exact version shared with actions/setup-python in docs CI.
 DOCS_PYTHON = uv run --no-project --python $(shell cat .python-version) python
@@ -103,6 +103,9 @@ test-default:
 repo-check:
 	$(DOCS_PYTHON) scripts/check-repository.py
 	$(DOCS_PYTHON) -m unittest discover -s scripts/repository-tests -v
+
+web-check:
+	scripts/overtruss-web-gate
 
 # Documentation
 docs-cms-check:

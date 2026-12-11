@@ -1,0 +1,93 @@
+/* Canonical IPE Design System Tokens.
+ *
+ * Inspired by vault-zero-to-onehundred (quiet light editorial chrome, Major Third
+ * type scale with golden-ratio hero, 4px spacing grid) and Contemporary Plex.
+ *
+ * Enforced repo-wide by overtruss-web (`overtruss-web.json`):
+ *   - css.design.type-scale
+ *   - css.design.type-weight-set
+ *   - css.design.tokens-defined
+ */
+:root {
+  color-scheme: light;
+
+  /* Typography */
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+  --sans: var(--font-sans);
+  --mono: var(--font-mono);
+
+  /* Ratios & Spacing (4px base grid) */
+  --phi: 1.618;
+  --space-unit: 0.25rem;
+  --space-1: calc(var(--space-unit) * 1);
+  --space-2: calc(var(--space-unit) * 2);
+  --space-3: calc(var(--space-unit) * 3);
+  --space-4: calc(var(--space-unit) * 4);
+  --space-5: calc(var(--space-unit) * 5);
+  --space-6: calc(var(--space-unit) * 6);
+  --space-8: calc(var(--space-unit) * 8);
+  --space-10: calc(var(--space-unit) * 10);
+  --space-12: calc(var(--space-unit) * 12);
+
+  /* Type Scale: Major Third (1.25) + Golden Ratio hero */
+  --type-scale: 1.25;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: calc(var(--text-base) * var(--type-scale));
+  --text-xl: calc(var(--text-base) * var(--type-scale) * var(--type-scale));
+  --text-2xl: calc(var(--text-base) * var(--type-scale) * var(--type-scale) * var(--type-scale));
+  --text-hero: calc(var(--text-base) * var(--phi) * var(--phi));
+
+  /* Neutral Ink & Surfaces */
+  --ink: #242424;
+  --ink-strong: #161616;
+  --muted: #616161;
+  --line: #e6e6e6;
+  --line-strong: #d0d7de;
+  --paper: #ffffff;
+  --surface: #fcfcfd;
+  --surface-muted: #f7f7f7;
+  --wash: #f2f4f7;
+
+  /* Editorial Accent (Vault cobalt blue) */
+  --accent: #1854a2;
+  --accent-strong: #123f7a;
+  --accent-soft: #edf3fc;
+
+  /* Semantic Policy & Evidence Status */
+  --allow: #1f6b3a;
+  --allow-bg: #e5f3ed;
+  --allow-line: #9ad1b4;
+  --deny: #a33a23;
+  --deny-bg: #fce8e9;
+  --deny-line: #e3a39b;
+  --warn-ink: #705115;
+  --warn-bg: #fff6e5;
+  --warn-line: #e2b65c;
+  --unknown-ink: #616161;
+  --unknown-bg: #f2f4f7;
+  --unknown-line: #d0d7de;
+
+  /* Contrast / Dark Code Surfaces */
+  --night: #121317;
+  --night-raised: #181a1f;
+  --night-line: #2c2e35;
+  --night-ink: #e9e6df;
+  --night-muted: #b7b3aa;
+  --mint: #8fdcbc;
+  --amber: #f2b867;
+  --sky: #8fc7f2;
+  --violet: #c9a0ff;
+
+  /* Radii & Shadows */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 2px rgba(20, 40, 75, 0.06);
+  --shadow-md: 0 4px 16px rgba(20, 40, 75, 0.08);
+  --shadow-lg: 0 16px 40px rgba(20, 40, 75, 0.14);
+}
