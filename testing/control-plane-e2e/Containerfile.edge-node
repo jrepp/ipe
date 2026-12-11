@@ -1,0 +1,19 @@
+FROM fedora:42
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+        bpftool \
+        clang \
+        curl \
+        iproute \
+        kernel-headers \
+        libbpf-devel \
+        llvm \
+        python3 \
+    && dnf clean all
+
+WORKDIR /opt/ipe-e2e
+COPY testing/ebpf-l7/l7_socket_probe.bpf.c ./l7_socket_probe.bpf.c
+COPY testing/control-plane-e2e/edge_e2e.sh ./edge_e2e.sh
+RUN chmod +x ./edge_e2e.sh
+
+ENTRYPOINT ["/opt/ipe-e2e/edge_e2e.sh"]

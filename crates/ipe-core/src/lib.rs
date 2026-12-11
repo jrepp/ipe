@@ -13,6 +13,9 @@ pub mod runtime_facts;
 pub mod runtime_policy;
 
 #[cfg(feature = "approvals")]
+pub mod temporal_adjacency;
+
+#[cfg(feature = "approvals")]
 pub mod policy_document;
 
 #[cfg(feature = "approvals")]

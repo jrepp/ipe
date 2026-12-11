@@ -1,0 +1,29 @@
+FROM rust:1-slim AS builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        cmake \
+        pkg-config \
+        libclang-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY vendor ./vendor
+COPY tools/integration-host ./tools/integration-host
+COPY tools/github-contract ./tools/github-contract
+
+RUN cargo build --release --locked -p ipe-integration --bin ipe-integration
+
+FROM debian:trixie-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /etc/ipe /var/lib/ipe-control-plane && chmod 700 /var/lib/ipe-control-plane
+COPY --from=builder /src/target/release/ipe-integration /usr/local/bin/ipe-integration
+COPY testing/control-plane-e2e/host.json /etc/ipe/host.json
+
+ENTRYPOINT ["/usr/local/bin/ipe-integration", "--host", "/etc/ipe/host.json"]

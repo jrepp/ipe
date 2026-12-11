@@ -1,4 +1,5 @@
 //! Bounded native discovery with sandboxed WASM metadata interpretation.
+pub mod client;
 mod document;
 pub mod github_contract;
 pub mod host;

@@ -1,0 +1,18 @@
+FROM fedora:42
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+        bpftool \
+        clang \
+        curl \
+        iproute \
+        kernel-headers \
+        libbpf-devel \
+        llvm \
+        python3 \
+    && dnf clean all
+
+WORKDIR /opt/ipe-ebpf-selftest
+COPY l7_socket_probe.bpf.c selftest.sh ./
+RUN chmod +x selftest.sh
+
+ENTRYPOINT ["/opt/ipe-ebpf-selftest/selftest.sh"]

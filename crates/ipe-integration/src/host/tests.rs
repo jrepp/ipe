@@ -770,6 +770,7 @@ async fn state_file_creation_and_replacement_round_trip() {
     let mut state = Store {
         next_run: u64::MAX,
         integrations: BTreeMap::new(),
+        control_plane: proposals::ProposalStore::default(),
     };
     persist(dir.path(), &state).await.unwrap();
     let first: Store =

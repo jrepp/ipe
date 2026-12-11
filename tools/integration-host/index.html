@@ -10,16 +10,17 @@
 <style>
 :root{color-scheme:light;--ink:#203b37;--muted:#52645f;--line:#d5ded7;--paper:#fffefa;--green:#275b48;--wash:#eef2e9}*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;background:#f4f5ef;color:var(--ink);margin:0}main{max-width:1440px;margin:auto;padding:32px 36px 70px}h1{font-size:34px;letter-spacing:-1px;line-height:1.15;margin:8px 0}h2{font-size:23px;margin:0 0 10px}h3{font-size:17px;margin:0 0 8px}p{margin:8px 0 16px}button,input,select{font:inherit;border:1px solid #a8bab0;border-radius:6px;background:var(--paper);color:var(--ink);padding:9px 12px}button{cursor:pointer}button:hover{background:var(--wash)}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #296c9b;outline-offset:3px}button:disabled{opacity:.55;cursor:default}.primary{background:var(--green);color:white;border-color:var(--green)}.primary:hover{background:#194332}.quiet{border:0;background:none;padding:0;color:var(--green);text-decoration:underline}.eyebrow{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}.muted,small{color:var(--muted)}.top,.toolbar,.section-heading,.chips{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.toolbar{justify-content:flex-start;margin:24px 0 14px}.toolbar label{display:flex;gap:8px;align-items:center}.toolbar select{min-width:200px}#status{margin-left:auto;font-size:13px;color:var(--muted)}#notice{padding:12px 16px;border-left:3px solid var(--green);background:#e8efe5;margin:12px 0}#notice:empty{display:none}.nav{position:sticky;top:0;z-index:2;background:#f4f5ef;display:flex;gap:6px;border-bottom:1px solid var(--line);padding:8px 0 14px;margin-bottom:26px;flex-wrap:wrap}.nav button{border:0;background:none;font-weight:600}.nav button[aria-current=page]{background:var(--ink);color:white}.panel[hidden]{display:none}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:18px 0}.card,article,.surface{border:1px solid var(--line);background:var(--paper);padding:20px;border-radius:9px;min-width:0}.card strong{display:block;font-size:27px;line-height:1.3;margin:6px 0}.card .quiet{margin-top:10px}.card p{font-size:13px;margin:8px 0}.badge{display:inline-block;background:#e5eee5;color:#284f37;font-size:12px;font-weight:600;border-radius:4px;padding:3px 7px}.badge.warn{background:#f7ebce;color:#705115}.badge.bad{background:#f9e4e0;color:#8b3025}.badge.neutral{background:#edf0ee;color:#4d5e58}.callout{border-left:3px solid #b59853;padding:12px 16px;background:#f9f4e8;margin:16px 0}.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:22px 0}.flow h3{font-size:16px}.flow p{font-size:14px;margin-bottom:0}section section{margin-top:28px}details{border-top:1px solid var(--line);padding:12px 0;min-width:0}summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}summary small{font-weight:400}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f5ef;padding:16px;max-height:520px;overflow:auto;border-radius:6px;tab-size:2}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}.source{counter-reset:line}.source span{display:block;padding-left:42px;position:relative;min-height:1.6em}.source span:before{counter-increment:line;content:counter(line);position:absolute;left:0;width:30px;text-align:right;color:#6b7971;border-right:1px solid var(--line);padding-right:8px}table{border-collapse:collapse;width:100%;background:var(--paper)}th,td{text-align:left;padding:12px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.table-wrap{overflow-x:auto}#runs table,#outcomes table{min-width:680px}td small{display:block}dl{display:grid;grid-template-columns:minmax(110px,1fr) 3fr;gap:8px 20px;margin:12px 0}dt{color:var(--muted)}dd{margin:0;min-width:0;overflow-wrap:anywhere}.requirement{border-left:3px solid #b7c8ac;padding:8px 14px;margin:10px 0}.unknown{color:#765316}#explanations article{margin:14px 0}.chips{justify-content:flex-start}.chips button[aria-pressed=true]{background:var(--ink);color:white}.search{display:flex;align-items:center;gap:10px;margin:16px 0}.search input{width:100%;max-width:520px}.record-title{display:inline-block;margin-left:8px}.empty{padding:24px;border:1px dashed #b7c8ac;border-radius:8px;color:var(--muted)}.diff-line{display:block;white-space:pre-wrap;overflow-wrap:anywhere}.diff-line.added{background:#dfefdf;color:#245330}.diff-line.removed{background:#f8e2de;color:#842e24}.change-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}.code-id{font-size:12px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}#review button{margin:4px 6px 4px 0}#run-detail{margin-top:16px}.read-list{padding-left:20px}.read-list li{padding:8px 0}.error{color:#963c32}select{max-width:100%}main,section{min-width:0;overflow-wrap:anywhere}h2,details,#run-detail,#run-trace{scroll-margin-top:75px}footer{margin-top:35px;color:var(--muted);font-size:12px}a{color:var(--green)}@media(max-width:700px){main{padding:22px 16px 45px}h1{font-size:28px}.flow{grid-template-columns:1fr}.change-row{grid-template-columns:1fr}dl{grid-template-columns:1fr;gap:4px}dd{margin-bottom:8px}.toolbar label{width:100%}.toolbar select{flex:1;min-width:0}#status{margin-left:0;width:100%}.card,article,.surface{padding:16px}.top{align-items:flex-start}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.card strong{font-size:22px}.nav{gap:0}.nav button{padding:9px 10px}}
 
-[hidden]{display:none!important}.journeys{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:22px}.journeys button{text-align:left;padding:16px 20px;font-size:20px;font-weight:650}.journeys small{display:block;font-size:13px;font-weight:400;margin-top:4px}.journeys button[aria-current=page]{border-color:var(--green);box-shadow:inset 0 3px var(--green);background:#e8efe5}.nav{position:static;margin-bottom:22px;padding:10px 0}.top{margin-bottom:18px}.toolbar{margin:14px 0}.workspace{min-width:0}main:has(#login:not([hidden])) .workspace{display:none}#login{max-width:680px;margin:48px auto}#login input{max-width:100%}#login details{margin-top:24px}.cards{grid-template-columns:repeat(3,minmax(0,1fr))}.card strong{font-size:23px}@media(max-width:700px){.journeys button{font-size:17px;padding:12px}.journeys small{font-size:12px}.cards{grid-template-columns:1fr}}
+[hidden]{display:none!important}.journeys{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:22px}.journeys button{text-align:left;padding:16px 20px;font-size:20px;font-weight:650}.journeys small{display:block;font-size:13px;font-weight:400;margin-top:4px}.journeys button[aria-current=page]{border-color:var(--green);box-shadow:inset 0 3px var(--green);background:#e8efe5}.nav{position:static;margin-bottom:22px;padding:10px 0}.top{margin-bottom:18px}.toolbar{margin:14px 0}.workspace{min-width:0}main:has(#login:not([hidden])) .workspace{display:none}#login{max-width:680px;margin:48px auto}#login input{max-width:100%}#login details{margin-top:24px}.cards{grid-template-columns:repeat(3,minmax(0,1fr))}.card strong{font-size:23px}@media(max-width:700px){.journeys{grid-template-columns:1fr}.journeys button{font-size:17px;padding:12px}.journeys small{font-size:12px}.cards{grid-template-columns:1fr}}
 </style></head><body><main>
 <header class="top"><div><div class="eyebrow">IPE / local integration host</div><h1>Integration workspace</h1></div><span class="badge neutral" id="mode">Local host</span></header>
 <div id="login" hidden class="surface"><h2>Connect to your integration host</h2><p>Open the local <code>open-monitor.html</code> file to view installed programs and discovered coverage.</p><details><summary>Connect with an operator token</summary><label>Operator API token <input type="password" id="token" autocomplete="off"></label> <button id="connect">Connect</button></details></div>
 <div class="workspace">
 <div class="toolbar"><label>Integration <select id="integration"></select></label><button id="run" class="primary" disabled>Start extraction</button><button id="refresh">Refresh</button><span id="status">Connecting…</span></div>
 <div id="notice" role="status"></div>
-<nav class="journeys" aria-label="Workspace journeys"><button data-journey="runtime" data-view="overview" aria-current="page">Runtime <small>Installed programs and activity</small></button><button data-journey="coverage" data-view="governance">Integration coverage <small>Discovered rules, links, and gaps</small></button></nav>
+<nav class="journeys" aria-label="Workspace journeys"><button data-journey="runtime" data-view="overview" aria-current="page">Runtime <small>Installed programs and activity</small></button><button data-journey="coverage" data-view="governance">Integration coverage <small>Discovered rules, links, and gaps</small></button><button data-journey="policy" data-view="policies">Policy &amp; Shadow <small>Replication, proposals, and fact sink</small></button></nav>
 <nav class="nav" aria-label="Runtime details" data-group="runtime"><button data-view="overview" aria-current="page">Summary</button><button data-view="activity">Runs</button><button data-view="program">Program</button><button data-view="changes">Changes</button></nav>
 <nav class="nav" aria-label="Coverage details" data-group="coverage" hidden><button data-view="governance">Rules and evidence</button><button data-view="operations">Operations</button><button data-view="inventory">Records</button></nav>
+<nav class="nav" aria-label="Policy details" data-group="policy" hidden><button data-view="policies">Policies &amp; replication</button><button data-view="shadow">Shadow executions &amp; sink</button><button data-view="graph">Observed graph facts</button></nav>
 <section class="panel" id="view-overview"><h2>Runtime audit</h2><p class="muted">Inspect the selected installation and its latest collector activity.</p><div id="overview"></div><div id="metrics" class="cards"></div><div id="attention"></div></section>
 <section class="panel" id="view-governance" hidden><h2>Integration coverage</h2><p class="muted">Read a rule, see the operation linked to it, and check what the captured execution can tell us.</p><label>Collector run <select id="governance-run"></select></label><div id="governance"></div></section>
 <section class="panel" id="view-program" hidden><div class="section-heading"><h2>Installed collector program</h2><button data-view="changes">Compare with a retained capture</button></div><p class="muted">This is the source installed in the host. Local files and unsaved agent drafts are not visible here.</p><div id="program"></div></section>
@@ -27,6 +28,9 @@
 <section class="panel" id="view-operations" hidden><h2>Operations and requirements</h2><p>These records describe operations and requirements. The Governance view shows separately captured policies, contracts, and control descriptions.</p><p class="muted">From the accepted review catalog when one exists; otherwise from current declarations.</p><label>Operation <select id="operation-filter"></select></label><div id="explanations"></div><section class="surface"><h3>Check evidence for a specific context</h3><p>Choose an operation above. Context selects observations; it does not establish authorization.</p><div id="assessment-inputs"></div><div id="assessment-result" aria-live="polite"></div></section></section>
 <section class="panel" id="view-activity" hidden><h2>Collector activity</h2><p class="muted">Each run executes the installed program. Select a run to inspect its reads, outputs, and collector version.</p><div id="schedule"></div><div id="runs" class="table-wrap"></div><div id="run-trace"></div><div id="run-detail"></div><section><h2>Provider execution outcomes</h2><p class="muted">Provider-reported execution results, separate from collector runs. This bounded sample does not establish a success rate.</p><div id="outcomes" class="table-wrap"></div></section></section>
 <section class="panel" id="view-changes" hidden><h2>Program and catalog changes</h2><p class="muted">A collector version identifies installed source. A catalog revision identifies captured declarations and collection context.</p><article><h3>Compare installed program</h3><label>Retained capture <select id="baseline"></select></label><p class="muted">Compare source and configuration from a retained capture with the current installation.</p><div id="program-changes"></div></article><section><h2>Catalog review</h2><div id="review"></div></section></section>
+<section class="panel" id="view-policies" hidden><div class="section-heading"><h2>Policies &amp; replication</h2><button id="refresh-policies">Refresh policies</button></div><p class="muted">Authored policies, agent-managed shadow test slots, change proposals, and per-node replication acknowledgments.</p><div id="policies-list"></div><section><h2>Change proposals</h2><div id="proposals-list"></div></section></section>
+<section class="panel" id="view-shadow" hidden><div class="section-heading"><h2>Shadow executions &amp; fact sink</h2><div class="chips"><label>Edge sink URL <input id="edge-url" type="url" value="http://127.0.0.1:18080"></label><button id="scrape-sink" class="primary">Scrape sink &amp; metrics</button><button id="tail-sink" aria-pressed="false">Start live tail</button><button id="clear-sink">Clear</button><span id="tail-status" class="muted">Idle</span></div></div><p class="muted">Live NDJSON tail of shadow and enforced L7 evaluations paired with Prometheus counters from the local fixed-buffer sink.</p><div id="sink-metrics" class="cards"></div><div id="sink-viz" class="surface" style="margin:16px 0"></div><div id="sink-events" class="table-wrap"></div></section>
+<section class="panel" id="view-graph" hidden><div class="section-heading"><h2>Observed graph facts</h2><div class="chips"><label>Subject <input id="graph-subject" type="text" value="svc:api" placeholder="e.g. svc:api"></label><button id="inspect-graph" class="primary">Inspect adjacency</button></div></div><p class="muted">Inspect a subject's rolling 100-edge temporal adjacency buffer and truncation marker from the edge node.</p><div id="graph-viz" class="surface" style="margin:16px 0"></div><div id="graph-edges"></div></section>
 </div><footer>Local inspection workspace. Captured declarations and historical success do not authorize a future operation.</footer>
 </main><script id="monitor-app">
 'use strict';
@@ -56,11 +60,14 @@ function render(selector,markup){
 function showView(name,focus=false){
  if(!$('#view-'+name))return;
  const changed=$('#view-'+name).hidden;
- const journey=['governance','operations','inventory'].includes(name)?'coverage':'runtime';
+ const journey=['governance','operations','inventory'].includes(name)?'coverage':['policies','shadow','graph'].includes(name)?'policy':'runtime';
  document.querySelectorAll('[data-group]').forEach(nav=>{nav.hidden=nav.dataset.group!==journey});
  document.querySelectorAll('[data-journey]').forEach(button=>{if(button.dataset.journey===journey)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current')});
  document.querySelectorAll('.panel').forEach(p=>{p.hidden=p.id!=='view-'+name});
  document.querySelectorAll('.nav button').forEach(b=>{if(b.dataset.view===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ if(name==='policies')void refreshPolicies();
+ if(name==='shadow')void scrapeShadowSink();
+ if(name==='graph')void inspectGraphSubject();
  if(changed)$('main').scrollIntoView?.({block:'start'});
  if(focus){const heading=$('#view-'+name+' h2');heading.tabIndex=-1;heading.focus({preventScroll:true});}
 }
@@ -224,7 +231,7 @@ async function compareProgram(){
 }
 async function api(path,method='GET',body){
  const embedded=document.getElementById('host-snapshot');
- if(embedded){if(method!=='GET')throw new Error('Snapshots cannot change the host');const data=JSON.parse(embedded.textContent);if(path.includes('/coverage-explanation')){const runId=decodeURIComponent(path.split('/').at(-2));return data.coverage_explanations?.[runId]||null;}if(path.includes('/revisions/'))return data.revision_details?.[decodeURIComponent(path.split('/').at(-1))]||null;return path.endsWith('/operations')?data.operations||null:path.endsWith('/explanations')?data.explanations||null:path.endsWith('/revisions')?data.revisions||null:path.endsWith('/records')?data.records:path.endsWith('/runs')?data.history:path==='/v1/integrations'?data.list:data.program;}
+ if(embedded){if(method!=='GET')throw new Error('Snapshots cannot change the host');const data=JSON.parse(embedded.textContent);if(path==='/v1/policies')return data.policies||{policies:[]};if(path==='/v1/proposals')return data.proposals||{proposals:[]};if(path.includes('/coverage-explanation')){const runId=decodeURIComponent(path.split('/').at(-2));return data.coverage_explanations?.[runId]||null;}if(path.includes('/revisions/'))return data.revision_details?.[decodeURIComponent(path.split('/').at(-1))]||null;return path.endsWith('/operations')?data.operations||null:path.endsWith('/explanations')?data.explanations||null:path.endsWith('/revisions')?data.revisions||null:path.endsWith('/records')?data.records:path.endsWith('/runs')?data.history:path==='/v1/integrations'?data.list:data.program;}
  const response=await fetch(path,{method,headers:{'X-IPE-Monitor':'1',...(body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
  if(!response.ok){if(response.status===401){$('#login').hidden=false;$('#run').disabled=true;throw new Error('Session unavailable. Refresh to reconnect, or open the local monitor launcher.');}const body=await response.json().catch(()=>({}));throw new Error(body.code==='integration_busy'?'An extraction is already running':body.code?`Host request failed: ${body.code}`:`Host request failed (${response.status})`);}
  return response.json();
@@ -258,6 +265,147 @@ $('#operation-filter').onchange=()=>showExplanations(state?.x);
 $('#review').onclick=async event=>{
  const button=event.target.closest('button[data-revision]');if(!button||frozen)return;
  const id=activeId;try{button.disabled=true;await api('/v1/integrations/'+encodeURIComponent(id)+'/revisions/'+encodeURIComponent(button.dataset.revision)+'/'+button.dataset.action,'POST');notice(button.dataset.action==='restore'?'Restored the selected review catalog. Installed code and fact expiry are unchanged.':'Accepted the selected review catalog. Installed code and fact expiry are unchanged.');await refresh();}catch(error){notice(error.message);button.disabled=false;}
+};
+async function refreshPolicies(){
+ try{
+  const [pol,prop]=await Promise.all([api('/v1/policies').catch(()=>({policies:[]})),api('/v1/proposals').catch(()=>({proposals:[]}))]);
+  const policies=pol?.policies||[],proposals=prop?.proposals||[];
+  render('#policies-list',policies.length?policies.map(p=>{
+   const t=p.targeting||{},tags=Object.entries(t.target_tags||{}).map(([k,v])=>`${k}=${v}`).join(', ')||'All nodes';
+   const acks=Object.values(p.node_acks||{});
+   const statusKind=p.replication_status==='active'?'ok':p.replication_status==='revoked'?'bad':p.replication_status==='published'?'warn':'neutral';
+   return `<article><div class="section-heading"><h3>${esc(p.title||p.id)} <code>${esc(p.id)}</code></h3><div class="chips">${p.is_test_policy?badge('Test slot','warn'):''}${badge(t.mode||'shadow',t.mode==='enforce'?'bad':'neutral')}${badge(p.replication_status||'draft',statusKind)}</div></div><dl><dt>Revision</dt><dd>v${esc(p.revision)} · <code>${esc(short(p.document_digest))}</code></dd><dt>Target tags &amp; sampling</dt><dd>${esc(tags)} · ${esc(Math.round((t.sample_rate_bps??10000)/100))}%</dd><dt>Unsupported sections</dt><dd>${esc((p.unsupported_sections||[]).join(', ')||'None')}</dd><dt>Node acknowledgments</dt><dd>${acks.length?acks.map(a=>`${esc(a.node_id)} (${a.synced?'synced':'behind'} · sampled ${esc(a.sampled_count)}, allow ${esc(a.allow_count)}, deny ${esc(a.deny_count)})`).join('; '):'No nodes acknowledged yet'}</dd></dl>${!frozen&&p.replication_status!=='revoked'?`<button data-policy-revoke="${esc(p.id)}">Revoke replication</button>`:''}</article>`;
+  }).join(''):'<p class="empty">No policies authored yet. Author a policy or test slot via the control-plane API or SDK.</p>');
+  render('#proposals-list',proposals.length?proposals.slice().reverse().map(pr=>{
+   const kind=pr.status==='published'?'ok':pr.status==='approved'?'warn':pr.status==='rejected'?'bad':'neutral';
+   return `<article><div class="section-heading"><h3>${esc(pr.id)} · ${esc(pr.policy_id)}</h3>${badge(pr.status,kind)}</div><p><strong>${esc(pr.author)}</strong>: ${esc(pr.rationale)}</p><p class="muted">Base v${esc(pr.base_revision)} · Digest <code>${esc(short(pr.candidate_digest))}</code></p><div class="chips">${!frozen&&(pr.status==='draft'||pr.status==='proposed')?`<button class="primary" data-prop-approve="${esc(pr.id)}">Approve</button>`:''}${!frozen&&pr.status==='approved'?`<button class="primary" data-prop-release="${esc(pr.id)}">Release for replication</button>`:''}</div></article>`;
+  }).join(''):'<p class="empty">No change proposals yet.</p>');
+ }catch(error){render('#policies-list',`<p class="error">${esc(error.message)}</p>`);}
+}
+function parseProm(text){
+ const out={};for(const line of String(text||'').split('\n')){if(!line||line.startsWith('#'))continue;const parts=line.trim().split(/\s+/);if(parts.length>=2)out[parts[0]]=parts[1];}return out;
+}
+let tailTimer=null,tailSeq=0,tailBuffer=[];
+let sinkFilter='';
+function renderExecutionViz(events){
+ if(!events.length){render('#sink-viz','<p class="empty">Start live tail or scrape the sink to inspect policy executions and captured facts.</p>');return;}
+ const callers=[...new Set(events.map(e=>e.caller||'unknown'))].slice(0,10);
+ const targets=[...new Set(events.map(e=>e.target||'unknown'))].slice(0,8);
+ const cells=new Map();
+ let allow=0,deny=0,indet=0;
+ for(const e of events){
+  if(e.decision==='allow')allow++;else if(e.decision==='deny')deny++;else indet++;
+  const k=`${e.caller||'unknown'}|${e.target||'unknown'}`;
+  const c=cells.get(k)||{allow:0,deny:0,indeterminate:0,total:0};
+  c.total++;c[e.decision]=(c[e.decision]||0)+1;cells.set(k,c);
+ }
+ const total=events.length,colW=150,labelW=156,rowH=42,headH=34;
+ const w=labelW+targets.length*colW+16,h=headH+callers.length*rowH+12;
+ const headers=targets.map((t,j)=>`<text x="${labelW+j*colW+colW/2}" y="22" text-anchor="middle" font-size="12" fill="#52645f" font-weight="600">${esc(t)}</text>`).join('');
+ let body='';
+ callers.forEach((caller,i)=>{
+  const y=headH+i*rowH;
+  body+=`<line x1="8" y1="${y}" x2="${w-8}" y2="${y}" stroke="#e6ece7" stroke-width="1"/>`;
+  body+=`<text x="12" y="${y+26}" font-size="13" fill="#203b37" font-weight="600">${esc(caller)}</text>`;
+  targets.forEach((target,j)=>{
+   const x=labelW+j*colW+6,c=cells.get(`${caller}|${target}`);
+   if(!c){body+=`<text x="${x+(colW-12)/2}" y="${y+25}" text-anchor="middle" font-size="12" fill="#b4c0b8">—</text>`;return;}
+   const key=`${caller}|${target}`,selected=sinkFilter===key;
+   const hasAttention=c.deny>0||c.indeterminate>0;
+   const fill=selected?'#203b37':hasAttention?'#fdf4f2':'#f4f6f2';
+   const stroke=selected?'#203b37':hasAttention?'#d8a19c':'#d5ded7';
+   const ink=selected?'#fffefa':hasAttention?'#8a2c27':'#203b37';
+   const parts=[];
+   if(c.deny)parts.push(`${c.deny} deny`);
+   if(c.indeterminate)parts.push(`${c.indeterminate} unknown`);
+   if(c.allow)parts.push(`${c.allow} allow`);
+   body+=`<g data-pair="${esc(key)}" style="cursor:pointer"><rect x="${x}" y="${y+6}" width="${colW-12}" height="${rowH-12}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="${selected?2:1}"/><text x="${x+(colW-12)/2}" y="${y+25}" text-anchor="middle" font-size="12" fill="${ink}" font-weight="${hasAttention||selected?600:500}">${esc(parts.join(' · '))}</text></g>`;
+  });
+ });
+ const pAllow=(allow/total*100).toFixed(1),pDeny=(deny/total*100).toFixed(1),pIndet=(indet/total*100).toFixed(1);
+ render('#sink-viz',`<div class="section-heading"><h3>Policy executions by caller and target</h3><div class="chips"><span class="muted">${allow} allow · ${deny} deny · ${indet} indeterminate</span>${sinkFilter?`<button class="quiet" id="clear-pair-filter">Show all (${total})</button>`:''}</div></div><div style="display:flex;height:6px;border-radius:3px;overflow:hidden;background:#e6ece7;margin:8px 0 14px"><div style="width:${pAllow}%;background:#9fb4a8"></div><div style="width:${pDeny}%;background:#c97a74"></div><div style="width:${pIndet}%;background:#d4a857"></div></div><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Policy execution matrix by caller and target" style="width:100%;max-width:${w}px;height:auto;display:block">${headers}${body}</svg><p class="muted" style="margin:8px 0 0;font-size:13px">Select a cell to filter the execution tail below. Only denied or indeterminate pairs are tinted.</p>`);
+}
+function renderGraphViz(subject,data){
+ const edges=data.edges||[];
+ if(!edges.length){render('#graph-viz','<p class="empty">No active edges recorded for this subject.</p>');return;}
+ const shown=edges.slice(-12),rowH=38,h=shown.length*rowH+32,w=760;
+ const rows=shown.map((e,i)=>{
+  const y=20+i*rowH;
+  return `<line x1="184" y1="${y+14}" x2="296" y2="${y+14}" stroke="#a8bab0" stroke-width="1.5"/><polygon points="296,${y+10} 304,${y+14} 296,${y+18}" fill="#52645f"/><text x="240" y="${y+10}" text-anchor="middle" font-size="11" fill="#52645f">${esc(e.relation)}</text><rect x="312" y="${y}" width="220" height="28" rx="5" fill="#f4f6f2" stroke="#d5ded7" stroke-width="1"/><text x="324" y="${y+18}" font-size="12" fill="#203b37" font-weight="600">${esc(e.object)}</text><text x="548" y="${y+18}" font-size="11" fill="#52645f">source: ${esc(e.source_id)}</text>`;
+ }).join('');
+ render('#graph-viz',`<div class="section-heading"><h3>Temporal adjacency · ${esc(subject)}</h3>${badge(data.truncated?'Truncated at 100-edge cap':'Within 100-edge buffer',data.truncated?'warn':'neutral')}</div><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Temporal adjacency for ${esc(subject)}" style="width:100%;max-width:${w}px;height:auto;display:block"><rect x="12" y="20" width="164" height="${Math.max(28,shown.length*rowH-10)}" rx="6" fill="#203b37"/><text x="94" y="${20+Math.max(28,shown.length*rowH-10)/2+4}" text-anchor="middle" font-size="13" fill="#fffefa" font-weight="600">${esc(subject)}</text>${rows}</svg>`);
+}
+function renderSinkEvents(events,promText){
+ const m=parseProm(promText);
+ render('#sink-metrics',[['Requests',m.ipe_l7_requests_total??events.length],['Sink buffered',m.ipe_l7_sink_buffer_len??events.length],['Sink dropped',m.ipe_l7_sink_dropped_total??0]].map(([l,v])=>`<div class="card"><span class="eyebrow">${esc(l)}</span><strong>${esc(v)}</strong></div>`).join(''));
+ renderExecutionViz(events);
+ const visible=sinkFilter?events.filter(e=>`${e.caller||'unknown'}|${e.target||'unknown'}`===sinkFilter):events;
+ render('#sink-events',visible.length?`<table><thead><tr><th>Seq</th><th>Time</th><th>Mode</th><th>Caller → Target</th><th>Decision</th><th>Deadline</th></tr></thead><tbody>${visible.slice().reverse().map(e=>`<tr><td>#${esc(e.seq)}</td><td>${esc(date(e.observed_at))}</td><td>${badge(e.mode||'shadow')}</td><td><code>${esc(e.caller)}</code> → <code>${esc(e.target)}</code></td><td>${badge(e.decision,e.decision==='deny'?'bad':e.decision==='indeterminate'?'warn':'neutral')}</td><td>${e.evidence_deadline?esc(date(e.evidence_deadline)):'—'}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">No shadow or enforcement events match the current filter.</p>');
+}
+async function scrapeShadowSink(incremental=false){
+ const embedded=document.getElementById('host-snapshot');
+ try{
+  let incoming=[],promText='';
+  if(embedded){const data=JSON.parse(embedded.textContent);incoming=(data.sink_events||[]).filter(e=>!incremental||e.seq>tailSeq);promText=data.sink_metrics||'';}
+  else{
+   const base=($('#edge-url').value||'http://127.0.0.1:18080').replace(/\/+$/,'');
+   const query=incremental?`?since_seq=${tailSeq}`:'';
+   const [sinkRes,promRes]=await Promise.all([fetch(base+'/v1/l7/sink'+query),fetch(base+'/metrics')]);
+   if(!sinkRes.ok)throw new Error(`Sink request failed (${sinkRes.status})`);
+   const ndjson=(await sinkRes.text()).trim();
+   incoming=ndjson?ndjson.split('\n').map(l=>JSON.parse(l)):[];
+   promText=promRes.ok?await promRes.text():'';
+  }
+  if(!incremental){tailBuffer=incoming.slice(-200);}else if(incoming.length){tailBuffer=tailBuffer.concat(incoming).slice(-200);}
+  if(tailBuffer.length)tailSeq=Math.max(tailSeq,...tailBuffer.map(e=>Number(e.seq)||0));
+  renderSinkEvents(tailBuffer,promText);
+  $('#tail-status').textContent=tailTimer?`Tailing · seq #${tailSeq}`:`Snapshot · seq #${tailSeq}`;
+ }catch(error){$('#tail-status').textContent='Scrape error';render('#sink-metrics','');render('#sink-events',`<p class="error">Could not scrape edge sink: ${esc(error.message)}</p>`);}
+}
+function setTail(active){
+ if(tailTimer){clearInterval(tailTimer);tailTimer=null;}
+ $('#tail-sink').setAttribute('aria-pressed',String(active));
+ $('#tail-sink').textContent=active?'Pause live tail':'Start live tail';
+ if(active){$('#tail-status').textContent=`Tailing · seq #${tailSeq}`;void scrapeShadowSink(true);tailTimer=setInterval(()=>void scrapeShadowSink(true),1000);}
+ else{$('#tail-status').textContent=tailSeq?`Paused · seq #${tailSeq}`:'Idle';}
+}
+async function inspectGraphSubject(){
+ const embedded=document.getElementById('host-snapshot');
+ const subject=($('#graph-subject').value||'').trim();
+ if(!subject){render('#graph-edges','<p class="empty">Enter a subject identity (for example, <code>svc:api</code>).</p>');return;}
+ try{
+  let data;
+  if(embedded){const snap=JSON.parse(embedded.textContent);data=snap.adjacency?.[subject]||{revision:0,collection:'l7_calls',subject,truncated:false,edges:[]};}
+  else{
+   const base=($('#edge-url').value||'http://127.0.0.1:18080').replace(/\/+$/,'');
+   const res=await fetch(base+'/v1/l7/adjacency/'+encodeURIComponent(subject));
+   if(!res.ok)throw new Error(`Adjacency request failed (${res.status})`);
+   data=await res.json();
+  }
+  const edges=data.edges||[];
+  renderGraphViz(subject,data);
+  render('#graph-edges',`<div class="chips">${badge('Revision '+esc(data.revision??0))}${badge(data.truncated?'Truncated (rolling 100-edge cap reached)':'Complete within buffer',data.truncated?'warn':'ok')}</div>${edges.length?`<table><thead><tr><th>Relation</th><th>Object</th><th>Observed</th><th>Expires</th><th>Source</th></tr></thead><tbody>${edges.slice().reverse().map(e=>`<tr><td><code>${esc(e.relation)}</code></td><td><code>${esc(e.object)}</code></td><td>${esc(date(e.observed_at))}</td><td>${esc(date(e.expires_at))}</td><td><code>${esc(e.source_id)}</code></td></tr>`).join('')}</tbody></table>`:'<p class="empty">No unexpired edges recorded for this subject.</p>'}`);
+ }catch(error){render('#graph-viz','');render('#graph-edges',`<p class="error">Could not load subject adjacency: ${esc(error.message)}</p>`);}
+}
+$('#refresh-policies').onclick=()=>void refreshPolicies();
+$('#scrape-sink').onclick=()=>void scrapeShadowSink(false);
+$('#tail-sink').onclick=()=>setTail(!tailTimer);
+$('#clear-sink').onclick=()=>{sinkFilter='';tailBuffer=[];renderSinkEvents(tailBuffer,'');$('#tail-status').textContent=tailTimer?`Tailing · seq #${tailSeq}`:'Cleared';};
+$('#sink-viz').onclick=event=>{
+ const cell=event.target.closest('[data-pair]');
+ if(cell){sinkFilter=sinkFilter===cell.dataset.pair?'':cell.dataset.pair;renderSinkEvents(tailBuffer,'');return;}
+ if(event.target.closest('#clear-pair-filter')){sinkFilter='';renderSinkEvents(tailBuffer,'');}
+};
+$('#inspect-graph').onclick=()=>void inspectGraphSubject();
+$('#policies-list').onclick=async event=>{
+ const btn=event.target.closest('button[data-policy-revoke]');if(!btn||frozen)return;
+ try{btn.disabled=true;await api('/v1/policies/'+encodeURIComponent(btn.dataset.policyRevoke)+'/revoke','POST');notice(`Revoked replication for ${btn.dataset.policyRevoke}.`);await refreshPolicies();}catch(e){notice(e.message);btn.disabled=false;}
+};
+$('#proposals-list').onclick=async event=>{
+ const app=event.target.closest('button[data-prop-approve]');
+ if(app&&!frozen){try{app.disabled=true;await api('/v1/proposals/'+encodeURIComponent(app.dataset.propApprove)+'/approve','POST',{reviewer:'operator',comment:'Approved in workspace'});notice(`Approved proposal ${app.dataset.propApprove}.`);await refreshPolicies();}catch(e){notice(e.message);app.disabled=false;}return;}
+ const rel=event.target.closest('button[data-prop-release]');
+ if(rel&&!frozen){try{rel.disabled=true;await api('/v1/proposals/'+encodeURIComponent(rel.dataset.propRelease)+'/release','POST',{targeting:{target_tags:{},sample_rate_bps:10000,mode:'shadow'}});notice(`Released proposal ${rel.dataset.propRelease} for pull replication.`);await refreshPolicies();}catch(e){notice(e.message);rel.disabled=false;}}
 };
 $('#connect').onclick=async()=>{try{token=$('#token').value;$('#token').value='';if(!frozen)await api('/v1/host/session','POST');const data=await api('/v1/integrations');render('#integration',(data.integrations||[]).map(i=>`<option value="${esc(i.id)}">${esc(i.id)}</option>`).join(''));$('#login').hidden=true;if(!data.integrations?.length){$('#status').textContent='Connected · no installations';notice('No integration is installed. Submit an installation through the host API to begin.');return;}await refresh();}catch(error){$('#login').hidden=false;$('#status').textContent='Not connected';notice('');}};
 $('#refresh').onclick=()=>{comparisonKey='';void refresh();};$('#integration').onchange=()=>{notice('');void refresh();};

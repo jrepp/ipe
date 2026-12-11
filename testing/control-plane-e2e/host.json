@@ -1,0 +1,21 @@
+{
+  "listen": "127.0.0.1:9100",
+  "api_token_env": "IPE_CP_TOKEN",
+  "state_dir": "/var/lib/ipe-control-plane",
+  "connections": [
+    {
+      "id": "fixture",
+      "origin": "http://127.0.0.1:18080/"
+    }
+  ],
+  "operations": [
+    {
+      "name": "scrape_sink",
+      "connection": "fixture",
+      "path": "/v1/l7/sink",
+      "parameters": {},
+      "decoder": "json",
+      "fields": ["seq", "decision"]
+    }
+  ]
+}
