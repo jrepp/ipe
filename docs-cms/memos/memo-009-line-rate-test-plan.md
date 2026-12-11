@@ -11,7 +11,7 @@ doc_uuid: c717bd08-e75c-44d1-a80f-8a4b9bd03d8e
 # Overview and Test Plan Identity
 
 - **Plan ID:** `TP-IPE-LINERATE-V1`
-- **Governing Design:** [RFC 020](../rfcs/rfc-020-control-plane-pluggable-facts-l7.md), [Domain Model](../../docs/domain-model.md), [Integration SDK](../../docs/integration-sdk.md)
+- **Governing Design:** [RFC 021](../rfcs/rfc-021-control-plane-pluggable-facts-l7.md), [Domain Model](../../docs/domain-model.md), [Integration SDK](../../docs/integration-sdk.md)
 - **Scope:** Full verification of pluggable temporal adjacency facts, control-plane authoring and replication lifecycle, literate Rust and TypeScript client SDKs, shadow/enforce L7 edge adapters, fixed-buffer fact sinks, and Linux kernel eBPF socket attachment.
 
 This document is organized as a sequential reader. Every test case carries a stable semantic identifier of the form `TP-<DOMAIN>-<AREA>-<NNN>`. Normal-case functional tests execute through the typed Rust and TypeScript client SDKs; raw HTTP and JSON tests are reserved for negative boundary and adversarial checks.
