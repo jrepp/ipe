@@ -48,6 +48,8 @@ Check both indexes before allocating the next number. Preserve the separate hist
 
 [Repository cleanup design](rfcs/rfc-019-cohesive-monorepo.md) describe component ownership, contributor commands, and remaining audit work.
 
+[Kubernetes deployment design](rfcs/rfc-020-kubernetes-deployment.md) proposes the runtime image, a replacement Helm chart, and a reconciliation operator for policy activation, migration, and credential rotation.
+
 [Shared-foundations research](memos/memo-001-shared-foundations.md) compares permissive Rust packages for common needs across the five lanes.
 
 ## Authoring and checks
