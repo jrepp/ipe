@@ -7,6 +7,7 @@ mod coverage_explanations;
 mod credentials;
 mod domain;
 mod explanations;
+mod mcp;
 mod model;
 mod outcomes;
 mod proposals;
@@ -473,6 +474,12 @@ impl Host {
             .route("/v1/integrations/{id}/revisions/{revision}", get(revision_detail))
             .route("/v1/integrations/{id}/revisions/{revision}/accept", post(revision_accept))
             .route("/v1/integrations/{id}/revisions/{revision}/restore", post(revision_restore))
+            .nest_service(
+                "/mcp",
+                Router::new()
+                    .fallback_service(mcp::service(self.clone()))
+                    .layer(axum::middleware::from_fn_with_state(self.clone(), authorize_mcp)),
+            )
             .layer(DefaultBodyLimit::max(160 * 1024))
             .with_state(self.clone())
     }
@@ -2152,6 +2159,134 @@ async fn proposal_release(
     })))
 }
 
+async fn authorize_mcp(
+    State(host): State<Arc<Host>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> std::result::Result<axum::response::Response, ApiError> {
+    host.authorize(request.headers())?;
+    Ok(next.run(request).await)
+}
+
+impl mcp::HostMcpBackend for Host {
+    fn capabilities(&self) -> Value {
+        json!({
+            "host": "local_installations_v1",
+            "sdk_version": crate::script::SDK_VERSION,
+            "operations": self.broker.operations.values().map(|op| json!({"name": op.name, "parameters": op.parameters, "decoder": op.decoder})).collect::<Vec<_>>(),
+            "output_kinds": model::KINDS,
+            "record_schema_version": model::VERSION,
+            "supported_record_schema_versions": [1, 2],
+            "history_runs": HISTORY,
+            "durable": true,
+            "publication": false
+        })
+    }
+
+    fn list_integrations(&self) -> mcp::BoxFuture<'_, Value> {
+        Box::pin(async move {
+            let store = self.store.lock().await;
+            json!({
+                "integrations": store.integrations.iter().map(|(id, i)| json!({
+                    "id": id,
+                    "adapter_digest": i.digest,
+                    "enabled": i.package.enabled,
+                    "interval_seconds": i.package.interval_seconds,
+                    "next_due": i.next_due,
+                    "current_records": i.current.len(),
+                    "expired_facts": i.current.iter().filter(|r| r.kind == "fact" && r.expires_at.is_some_and(|t| t <= now())).count(),
+                    "expired_associations": i.current.iter().filter(|r| r.kind == "association" && r.expires_at.is_some_and(|t| t <= now())).count(),
+                    "latest_run": i.runs.last().map(|r| json!({"id": r.id, "status": r.status, "elapsed_ms": r.elapsed_ms, "error": r.error, "metrics": r.metrics, "steps": r.steps})),
+                })).collect::<Vec<_>>()
+            })
+        })
+    }
+
+    fn list_policies(&self) -> mcp::BoxFuture<'_, Value> {
+        Box::pin(async move {
+            let store = self.store.lock().await;
+            let policies: Vec<Value> = store
+                .control_plane
+                .policies
+                .values()
+                .map(|p| {
+                    json!({
+                        "id": p.id,
+                        "revision": p.revision,
+                        "updated_at": p.updated_at,
+                        "title": p.document.title,
+                        "document_digest": p.document_digest,
+                        "published_revision": p.published_revision,
+                        "is_test_policy": p.is_test_policy,
+                        "targeting": p.targeting,
+                        "replication_status": p.replication_status,
+                        "node_acks": p.node_acks,
+                        "unsupported_sections": p.document.unsupported_section_ids(),
+                    })
+                })
+                .collect();
+            json!({"policies": policies})
+        })
+    }
+
+    fn get_policy(&self, policy_id: String) -> mcp::BoxFuture<'_, Result<Value>> {
+        Box::pin(async move {
+            let store = self.store.lock().await;
+            let policy =
+                store.control_plane.policies.get(&policy_id).ok_or("policy_unavailable")?;
+            Ok(json!({"policy": policy}))
+        })
+    }
+
+    fn fetch_policies_for_tags(&self, tags: BTreeMap<String, String>) -> mcp::BoxFuture<'_, Value> {
+        Box::pin(async move {
+            let store = self.store.lock().await;
+            let revisions = store.control_plane.fetch_for_tags(&tags);
+            json!({
+                "as_of": now(),
+                "node_tags": tags,
+                "policies": revisions,
+            })
+        })
+    }
+
+    fn list_proposals(&self) -> mcp::BoxFuture<'_, Value> {
+        Box::pin(async move {
+            let store = self.store.lock().await;
+            let items: Vec<&proposals::ChangeProposal> =
+                store.control_plane.proposals.values().collect();
+            json!({"proposals": items})
+        })
+    }
+
+    fn get_integration_records(&self, integration_id: String) -> mcp::BoxFuture<'_, Result<Value>> {
+        Box::pin(async move {
+            let store = self.store.lock().await;
+            let installed =
+                store.integrations.get(&integration_id).ok_or("integration_unavailable")?;
+            Ok(json!({
+                "integration_id": integration_id,
+                "as_of": now(),
+                "records": installed.current.iter().map(|r| json!({"record": r, "expired": r.expires_at.is_some_and(|t| t <= now())})).collect::<Vec<_>>(),
+                "publication": false
+            }))
+        })
+    }
+
+    fn get_integration_runs(&self, integration_id: String) -> mcp::BoxFuture<'_, Result<Value>> {
+        Box::pin(async move {
+            let store = self.store.lock().await;
+            let installed =
+                store.integrations.get(&integration_id).ok_or("integration_unavailable")?;
+            Ok(json!({
+                "integration_id": integration_id,
+                "runs": installed.runs,
+                "retention_runs": HISTORY,
+            }))
+        })
+    }
+}
+
 pub async fn serve(config: Config) -> Result<()> {
     let address = config.listen;
     let host = Host::new(config).await?;
@@ -2179,6 +2314,8 @@ mod domain_http_tests;
 mod github_governance_tests;
 #[cfg(test)]
 mod governance_host_tests;
+#[cfg(test)]
+mod mcp_tests;
 #[cfg(test)]
 mod model_tests;
 #[cfg(test)]
