@@ -1331,6 +1331,7 @@ dependencies = [
  "subtle",
  "tempfile",
  "tokio",
+ "tokio-stream",
  "unicode-id-start",
  "wasmi",
  "wat",
