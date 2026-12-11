@@ -25,3 +25,7 @@ See [Backend integration capabilities to grow next](integration-sdk.md#backend-i
 ## Internal npm artifact cache
 
 See [Internal npm artifact cache](integration-sdk.md#internal-npm-artifact-cache).
+
+## Control-plane and fact-sink client SDKs
+
+See [Control-plane and fact-sink client SDKs](integration-sdk.md#control-plane-and-fact-sink-client-sdks).
