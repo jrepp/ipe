@@ -8,9 +8,10 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+#[cfg(feature = "persistence")]
+use std::path::Path;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
     sync::Arc,
 };
 use thiserror::Error;
@@ -110,7 +111,7 @@ pub struct PreparedDocument {
     policies: Vec<Option<CompiledPolicy>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExecutionStatus {
     Allow,
@@ -119,7 +120,7 @@ pub enum ExecutionStatus {
     NotApplicable,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SectionResult {
     pub section: String,
     pub source_pointer: Option<String>,
@@ -127,7 +128,7 @@ pub struct SectionResult {
     pub reason: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct DocumentResult {
     pub document: String,
     pub status: ExecutionStatus,
@@ -326,15 +327,18 @@ struct CatalogState {
 /// The bounded catalog fails writes instead of silently discarding audit history.
 pub struct PolicyCatalog {
     state: Mutex<Arc<CatalogState>>,
+    #[cfg(feature = "persistence")]
     db: Option<rocksdb::DB>,
 }
 impl PolicyCatalog {
     pub fn memory() -> Self {
         Self {
             state: Mutex::new(Arc::new(CatalogState::default())),
+            #[cfg(feature = "persistence")]
             db: None,
         }
     }
+    #[cfg(feature = "persistence")]
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DocumentError> {
         let db =
             rocksdb::DB::open_default(path).map_err(|e| DocumentError::Storage(e.to_string()))?;
@@ -483,6 +487,7 @@ impl PolicyCatalog {
         if bytes.len() > MAX_CATALOG_BYTES {
             return Err(DocumentError::Capacity);
         }
+        #[cfg(feature = "persistence")]
         if let Some(db) = &self.db {
             let mut options = rocksdb::WriteOptions::default();
             options.set_sync(true);

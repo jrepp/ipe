@@ -3,6 +3,7 @@
 //! This module is intentionally independent from the legacy parser. Policies
 //! must opt into `language 2`; parsing never falls back to the legacy grammar.
 
+use crate::evidence::{CompositeSnapshot, EvidenceSnapshot};
 use crate::runtime_facts::{FactSnapshot, ResolveError, Schema, Scope};
 use crate::temporal_adjacency::{AdjacencySnapshot, DEFAULT_MAX_VISITED};
 use serde::{Deserialize, Serialize};
@@ -271,7 +272,7 @@ impl CompiledPolicy {
         now: i64,
         budget: EvalBudget,
     ) -> EvaluationResult {
-        self.evaluate_with_adjacency(input, snapshot, None, now, budget)
+        self.evaluate_evidence(input, snapshot, now, budget)
     }
 
     /// Evaluate against both the key-value fact snapshot and an optional
@@ -281,6 +282,23 @@ impl CompiledPolicy {
         input: &Value,
         snapshot: &FactSnapshot,
         adjacency: Option<(&Scope, &AdjacencySnapshot)>,
+        now: i64,
+        budget: EvalBudget,
+    ) -> EvaluationResult {
+        match adjacency {
+            Some((scope, adj)) => {
+                let composite = CompositeSnapshot::new(scope, snapshot, Some(adj));
+                self.evaluate_evidence(input, &composite, now, budget)
+            },
+            None => self.evaluate_evidence(input, snapshot, now, budget),
+        }
+    }
+
+    /// Evaluate against any pluggable immutable [`EvidenceSnapshot`].
+    pub fn evaluate_evidence(
+        &self,
+        input: &Value,
+        evidence: &dyn EvidenceSnapshot,
         now: i64,
         budget: EvalBudget,
     ) -> EvaluationResult {
@@ -304,7 +322,7 @@ impl CompiledPolicy {
         let mut state = EvalState {
             input,
             policy_data: self.policy_data.as_ref().map(|data| &data.value),
-            adjacency,
+            evidence,
             now,
             budget,
             steps: 0,
@@ -352,7 +370,7 @@ impl CompiledPolicy {
                     }
                 },
             };
-            if snapshot.schema(&binding.collection).ok().as_ref() != Some(expected_schema) {
+            if evidence.collection_schema(&binding.collection).as_ref() != Some(expected_schema) {
                 return EvaluationResult {
                     outcome: PolicyOutcome::Indeterminate(PolicyFailure::InvalidFact {
                         binding: binding.name.clone(),
@@ -377,7 +395,7 @@ impl CompiledPolicy {
                     }
                 },
             };
-            match snapshot.get(&binding.collection, &key, now, binding.fresh_within_seconds) {
+            match evidence.get_fact(&binding.collection, &key, now, binding.fresh_within_seconds) {
                 Ok(record) => {
                     let schema = match self.collection_schemas.get(&binding.collection) {
                         Some(s) => s,
@@ -771,7 +789,7 @@ fn walk_type(mut ty: Type, segments: &[String]) -> Result<Type, PolicyCompileErr
 struct EvalState<'a> {
     input: &'a Value,
     policy_data: Option<&'a Value>,
-    adjacency: Option<(&'a Scope, &'a AdjacencySnapshot)>,
+    evidence: &'a dyn EvidenceSnapshot,
     now: i64,
     budget: EvalBudget,
     steps: usize,
@@ -944,10 +962,7 @@ impl EvalState<'_> {
                 }
             },
             Expr::EdgeExists { collection, subject, relation, object } => {
-                let (scope, adj) = self
-                    .adjacency
-                    .ok_or_else(|| PolicyFailure::MissingFact { binding: collection.clone() })?;
-                if !adj.has_collection(scope, collection) {
+                if !self.evidence.has_adjacency_collection(collection) {
                     return Err(PolicyFailure::MissingFact { binding: collection.clone() });
                 }
                 let subject = match self.eval(subject)? {
@@ -974,8 +989,10 @@ impl EvalState<'_> {
                         ))
                     },
                 };
-                let lookup =
-                    adj.edge_exists(scope, collection, &subject, &relation, &object, self.now);
+                let lookup = self
+                    .evidence
+                    .edge_exists(collection, &subject, &relation, &object, self.now)
+                    .ok_or_else(|| PolicyFailure::MissingFact { binding: collection.clone() })?;
                 if let Some(deadline) = lookup.earliest_deadline {
                     self.evidence_deadline =
                         Some(self.evidence_deadline.map_or(deadline, |prior| prior.min(deadline)));
@@ -989,10 +1006,7 @@ impl EvalState<'_> {
                 to,
                 max_depth,
             } => {
-                let (scope, adj) = self
-                    .adjacency
-                    .ok_or_else(|| PolicyFailure::MissingFact { binding: collection.clone() })?;
-                if !adj.has_collection(scope, collection) {
+                if !self.evidence.has_adjacency_collection(collection) {
                     return Err(PolicyFailure::MissingFact { binding: collection.clone() });
                 }
                 let from = match self.eval(from)? {
@@ -1034,16 +1048,10 @@ impl EvalState<'_> {
                     },
                 };
                 let max_visited = self.budget.max_collection_items.min(DEFAULT_MAX_VISITED);
-                let result = adj.reachable(
-                    scope,
-                    collection,
-                    &from,
-                    &relation,
-                    &to,
-                    depth,
-                    max_visited,
-                    self.now,
-                );
+                let result = self
+                    .evidence
+                    .reachable(collection, &from, &relation, &to, depth, max_visited, self.now)
+                    .ok_or_else(|| PolicyFailure::MissingFact { binding: collection.clone() })?;
                 self.items = self.items.saturating_add(result.visited);
                 if result.budget_exceeded || self.items > self.budget.max_collection_items {
                     return Err(PolicyFailure::BudgetExceeded);
@@ -2154,8 +2162,7 @@ requires edge_exists("l7_calls", input.caller, "calls", "svc:auth") and reachabl
         )
         .unwrap();
 
-        let dir = tempfile::tempdir().unwrap();
-        let kv_store = crate::runtime_facts::FactStore::open(dir.path()).unwrap();
+        let kv_store = crate::runtime_facts::FactStore::memory();
         let scope = Scope::new("acme", "prod");
         let kv_snap = kv_store.snapshot(scope.clone());
 
