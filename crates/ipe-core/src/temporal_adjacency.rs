@@ -778,11 +778,14 @@ mod tests {
             .register_collection(test_scope(), "l7_calls", AdjacencyCollectionConfig::default())
             .unwrap();
 
+        let writer_iters: u64 = if cfg!(miri) { 10 } else { 250 };
+        let reader_iters: usize = if cfg!(miri) { 20 } else { 500 };
+
         let mut handles = Vec::new();
         for w in 0..4u64 {
             let s = Arc::clone(&store);
             handles.push(std::thread::spawn(move || {
-                for seq in 1..=250u64 {
+                for seq in 1..=writer_iters {
                     s.append(EdgeEvent {
                         scope: test_scope(),
                         collection: "l7_calls".into(),
@@ -803,7 +806,7 @@ mod tests {
         for _ in 0..8 {
             let s = Arc::clone(&store);
             handles.push(std::thread::spawn(move || {
-                for _ in 0..500 {
+                for _ in 0..reader_iters {
                     let snap = s.snapshot();
                     let adj = snap.subject_edges(&test_scope(), "l7_calls", "svc:w0", 1200);
                     assert!(adj.edges.len() <= DEFAULT_MAX_EDGES);
@@ -824,6 +827,6 @@ mod tests {
         for h in handles {
             h.join().unwrap();
         }
-        assert!(store.snapshot().revision() >= 1000);
+        assert!(store.snapshot().revision() >= 4 * writer_iters);
     }
 }
