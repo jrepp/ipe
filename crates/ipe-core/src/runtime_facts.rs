@@ -11,10 +11,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(feature = "persistence")]
 use std::path::Path;
 use std::sync::Arc;
 use thiserror::Error;
 
+#[cfg(feature = "persistence")]
 const STATE_KEY: &[u8] = b"ipe/runtime-facts/state/v1";
 const MAX_KEY_BYTES: usize = 1024;
 const MAX_VALUE_BYTES: usize = 1_048_576;
@@ -276,11 +278,13 @@ mod map_as_pairs {
 
 struct Inner {
     state: Mutex<PersistedState>,
+    #[cfg(feature = "persistence")]
     db: Option<rocksdb::DB>,
 }
 
-/// Thread-safe fact store. Each successful commit persists the complete state
-/// in one RocksDB key before publishing the corresponding in-memory state.
+/// Thread-safe fact store. When backed by RocksDB (`persistence` feature), each
+/// successful commit persists the complete state in one key before publishing
+/// the corresponding in-memory state.
 #[derive(Clone)]
 pub struct FactStore {
     inner: Arc<Inner>,
@@ -291,11 +295,13 @@ impl FactStore {
         Self {
             inner: Arc::new(Inner {
                 state: Mutex::new(PersistedState::default()),
+                #[cfg(feature = "persistence")]
                 db: None,
             }),
         }
     }
 
+    #[cfg(feature = "persistence")]
     pub fn open(path: impl AsRef<Path>) -> Result<Self, FactError> {
         let mut options = rocksdb::Options::default();
         options.create_if_missing(true);
@@ -677,6 +683,7 @@ impl FactStore {
         if bytes.len() > MAX_STATE_BYTES {
             return Err(FactError::StateLimit);
         }
+        #[cfg(feature = "persistence")]
         if let Some(db) = &self.inner.db {
             let mut options = rocksdb::WriteOptions::default();
             options.set_sync(true);
@@ -948,6 +955,7 @@ fn take_revision(state: &mut PersistedState) -> Result<u64, FactError> {
     Ok(state.next_revision)
 }
 
+#[cfg(feature = "persistence")]
 fn storage_error(error: rocksdb::Error) -> FactError {
     FactError::Storage(error.to_string())
 }
@@ -1319,6 +1327,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "approvals")]
     #[test]
     fn rocksdb_reopen_preserves_facts_and_replay_metadata() {
         let directory = tempfile::tempdir().unwrap();
@@ -1366,6 +1375,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "approvals")]
     #[test]
     fn push_retry_returns_original_expiry_and_tombstone_survives_restart() {
         let directory = tempfile::tempdir().unwrap();

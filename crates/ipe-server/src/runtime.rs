@@ -7,12 +7,16 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use ipe_core::clock::{Clock, ClockError, MonotonicWallClock};
+use ipe_core::engine::{
+    evaluate_scope, finalize_decision, EngineError, ScopeEvaluationContext, MAX_POLICIES_PER_SCOPE,
+};
 use ipe_core::policy_document::{DocumentError, ExecutionStatus, PolicyCatalog, PolicyDocument};
 use ipe_core::runtime_facts::{
     CollectionConfig, FactError, FactMutation, FactStore, IngestionMode, Schema, Scope,
     SnapshotInput,
 };
-use ipe_core::runtime_policy::{CompileEnvironment, CompiledPolicy, EvalBudget, PolicyOutcome};
+use ipe_core::runtime_policy::{CompileEnvironment, CompiledPolicy, EvalBudget};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -20,7 +24,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     net::SocketAddr,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
@@ -106,35 +110,6 @@ struct Connector {
     gate: tokio::sync::Mutex<()>,
     status: Mutex<Value>,
 }
-struct Clock {
-    wall: i64,
-    started: Instant,
-    high_water: Mutex<i64>,
-}
-impl Clock {
-    fn new() -> Self {
-        let wall = jiff::Timestamp::now().as_second();
-        Self {
-            wall,
-            started: Instant::now(),
-            high_water: Mutex::new(wall),
-        }
-    }
-    fn now(&self) -> Result<i64, ApiError> {
-        let anchored = self.wall.saturating_add(self.started.elapsed().as_secs() as i64);
-        let wall = jiff::Timestamp::now().as_second();
-        if (wall as i128 - anchored as i128).abs() > 5 {
-            return Err(ApiError(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "clock_untrusted",
-                "clock changed; restore trusted time and restart".into(),
-            ));
-        }
-        let mut high = self.high_water.lock().unwrap();
-        *high = (*high).max(wall).max(anchored);
-        Ok(*high)
-    }
-}
 #[derive(Default)]
 struct WorkerLifecycle {
     cancellation: CancellationToken,
@@ -158,7 +133,7 @@ struct AppState {
     policy_catalog: PolicyCatalog,
     compile_environments: BTreeMap<Scope, CompileEnvironment>,
     connectors: Vec<Arc<Connector>>,
-    clock: Clock,
+    clock: MonotonicWallClock,
 }
 #[derive(Debug)]
 struct ApiError(StatusCode, &'static str, String);
@@ -188,6 +163,25 @@ impl From<FactError> for ApiError {
             e.to_string()
         };
         Self(status, code, message)
+    }
+}
+impl From<ClockError> for ApiError {
+    fn from(e: ClockError) -> Self {
+        Self(StatusCode::SERVICE_UNAVAILABLE, "clock_untrusted", e.to_string())
+    }
+}
+impl From<EngineError> for ApiError {
+    fn from(e: EngineError) -> Self {
+        match e {
+            EngineError::Document(err) => err.into(),
+            EngineError::Fact(err) => err.into(),
+            EngineError::InvalidInput(msg) => {
+                ApiError(StatusCode::UNPROCESSABLE_ENTITY, "invalid_fact", msg)
+            },
+            other => {
+                ApiError(StatusCode::UNPROCESSABLE_ENTITY, "evaluation_error", other.to_string())
+            },
+        }
     }
 }
 fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, ApiError> {
@@ -353,69 +347,44 @@ async fn evaluate(
         return Err(forbidden());
     }
     let request: EvaluateRequest = decode(&body)?;
-    state.input_schema.validate_value(&request.input)?;
     let snapshot = state.store.snapshot(scope.clone());
     let now = state.clock.now()?;
     let policy_revisions = state.policy_catalog.active(&scope);
-    let (mut allowed, mut denied, mut indeterminate) = (false, false, false);
-    let mut earliest = None::<i64>;
-    let mut results = Vec::new();
-    for policy in state.policies.get(&scope).into_iter().flatten() {
-        let result = policy.evaluate(&request.input, &snapshot, now, EvalBudget::default());
-        if let Some(deadline) = result.evidence_deadline {
-            earliest = Some(earliest.map_or(deadline, |old| old.min(deadline)));
-        }
-        let (status, reason) = match result.outcome {
-            PolicyOutcome::Allow => {
-                allowed = true;
-                ("allow", None)
-            },
-            PolicyOutcome::Deny => {
-                denied = true;
-                ("deny", None)
-            },
-            PolicyOutcome::NotApplicable => ("not_applicable", None),
-            PolicyOutcome::Indeterminate(reason) => {
-                indeterminate = true;
-                ("indeterminate", Some(format!("{reason:?}")))
-            },
-        };
-        results.push(json!({"policy":policy.name,"status":status,"reason":reason}));
-    }
+    let policies: &[CompiledPolicy] = state.policies.get(&scope).map_or(&[], Vec::as_slice);
     let compile_environment = compile_environment(&state, &scope);
-    let mut documents = Vec::new();
-    for revision in policy_revisions {
-        let prepared = revision.prepare(&compile_environment).map_err(ApiError::from)?;
-        let result = prepared.evaluate(&request.input, &snapshot, now, now);
-        if let Some(deadline) = result.evidence_deadline {
-            earliest = Some(earliest.map_or(deadline, |old| old.min(deadline)));
-        }
-        match result.status {
-            ExecutionStatus::Allow => allowed = true,
-            ExecutionStatus::Deny => denied = true,
-            ExecutionStatus::Indeterminate => indeterminate = true,
-            ExecutionStatus::NotApplicable => {},
-        }
-        documents.push(
-            json!({"revision": revision.revision, "document_digest": revision.document_digest,
-            "external": revision.document.external, "result": result}),
-        );
-    }
+    let mut evaluated = evaluate_scope(ScopeEvaluationContext {
+        input_schema: &state.input_schema,
+        policies,
+        policy_revisions,
+        compile_environment: &compile_environment,
+        fact_snapshot: &snapshot,
+        adjacency: None,
+        input: &request.input,
+        now,
+        completed_at: now,
+        budget: EvalBudget::default(),
+    })?;
     let completed_at = state.clock.now()?;
-    if earliest.is_some_and(|end| completed_at >= end) {
-        indeterminate = true;
-    }
-    let decision = if allowed && !denied && !indeterminate { "allow" } else { "deny" };
-    let status = if denied {
-        "deny"
-    } else if indeterminate {
-        "indeterminate"
-    } else {
-        decision
-    };
-    Ok(Json(
-        json!({"decision":decision,"evaluation_status":status,"evaluated_at":now,"completed_at":completed_at,"revision":snapshot.revision(),"evidence_deadline":earliest,"policies":results,"policy_documents":documents}),
-    ))
+    let (decision, status) =
+        finalize_decision(evaluated.evaluation_status, evaluated.evidence_deadline, completed_at);
+    evaluated.decision = decision;
+    evaluated.evaluation_status = status;
+    evaluated.completed_at = completed_at;
+    let results: Vec<_> = evaluated
+        .policies
+        .iter()
+        .map(|p| json!({"policy": p.policy, "status": p.status, "reason": p.reason}))
+        .collect();
+    Ok(Json(json!({
+        "decision": evaluated.decision,
+        "evaluation_status": evaluated.evaluation_status,
+        "evaluated_at": evaluated.evaluated_at,
+        "completed_at": evaluated.completed_at,
+        "revision": evaluated.snapshot_revision,
+        "evidence_deadline": evaluated.evidence_deadline,
+        "policies": results,
+        "policy_documents": evaluated.policy_documents,
+    })))
 }
 async fn catalog(
     State(state): State<Arc<AppState>>,
@@ -603,7 +572,7 @@ async fn poll_connector(state: &AppState, connector: &Connector) -> Result<Value
                     ttl_seconds: envelope.ttl_seconds,
                     items,
                 },
-                state.clock.now().map_err(|e| e.2)?,
+                state.clock.now().map_err(|e| e.to_string())?,
             )
             .map_err(|e| e.to_string())?;
         Ok(
@@ -686,7 +655,7 @@ async fn load(config: Config) -> Result<(SocketAddr, Arc<AppState>), Box<dyn std
         }
         let policy = CompiledPolicy::compile(&entry.source, &environment)?;
         let group = policies.entry(entry.scope).or_default();
-        if group.len() >= 100 || group.iter().any(|p| p.name == policy.name) {
+        if group.len() >= MAX_POLICIES_PER_SCOPE || group.iter().any(|p| p.name == policy.name) {
             return Err("too many policies or duplicate policy name in scope".into());
         }
         group.push(policy);
@@ -806,7 +775,7 @@ async fn load(config: Config) -> Result<(SocketAddr, Arc<AppState>), Box<dyn std
             policy_catalog,
             compile_environments,
             connectors,
-            clock: Clock::new(),
+            clock: MonotonicWallClock::new(),
         }),
     ))
 }

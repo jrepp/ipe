@@ -89,7 +89,7 @@ fn state(policies: Vec<CompiledPolicy>) -> Arc<AppState> {
             CompileEnvironment::new(input_schema()).collection("evidence", Schema::Bool),
         )]),
         connectors: vec![],
-        clock: Clock::new(),
+        clock: MonotonicWallClock::new(),
     })
 }
 

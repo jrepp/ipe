@@ -1,3 +1,4 @@
+mod ipc;
 mod l7_edge;
 mod runtime;
 
@@ -20,6 +21,19 @@ struct Cli {
     /// RocksDB path used by --l7-edge.
     #[arg(long, env = "IPE_L7_DB_PATH", default_value = "/tmp/ipe-l7-edge-db")]
     l7_db_path: String,
+    /// Run as an embedded NDJSON policy worker over stdin/stdout.
+    #[arg(long, conflicts_with_all = ["healthcheck", "l7_edge", "unix_socket"])]
+    stdio: bool,
+    /// Run as a local NDJSON policy worker listening on a Unix domain socket.
+    #[cfg(unix)]
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["healthcheck", "l7_edge", "stdio"])]
+    unix_socket: Option<std::path::PathBuf>,
+    /// Optional JSON bootstrap config file for --stdio or --unix-socket mode.
+    #[arg(long, env = "IPE_IPC_CONFIG", value_name = "PATH")]
+    ipc_config: Option<std::path::PathBuf>,
+    /// Optional RocksDB directory for durable facts/policies in IPC mode.
+    #[arg(long, env = "IPE_IPC_DB_PATH", value_name = "DIR")]
+    ipc_db_path: Option<std::path::PathBuf>,
 }
 
 #[tokio::main]
@@ -34,6 +48,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         return Err(format!("healthcheck failed: HTTP {}", response.status()).into());
+    }
+    if cli.stdio {
+        let state = match cli.ipc_config.as_deref() {
+            Some(path) => ipc::IpcState::from_config_file(path, cli.ipc_db_path).await?,
+            None => ipc::IpcState::empty(),
+        };
+        ipc::serve_stdio(state).await?;
+        return Ok(());
+    }
+    #[cfg(unix)]
+    if let Some(socket_path) = cli.unix_socket {
+        let state = match cli.ipc_config.as_deref() {
+            Some(path) => ipc::IpcState::from_config_file(path, cli.ipc_db_path).await?,
+            None => ipc::IpcState::empty(),
+        };
+        ipc::serve_unix_socket(state, &socket_path).await?;
+        return Ok(());
     }
     if let Some(bind) = cli.l7_edge {
         let db_path = cli.l7_db_path;

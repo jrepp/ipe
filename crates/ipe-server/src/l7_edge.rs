@@ -16,8 +16,10 @@ use axum::{
     Json, Router,
 };
 use ipe_core::{
+    engine::{evaluate_compiled_policies, finalize_decision},
+    evidence::CompositeSnapshot,
     runtime_facts::{FactStore, Scope},
-    runtime_policy::{CompiledPolicy, EvalBudget, PolicyOutcome},
+    runtime_policy::{CompiledPolicy, EvalBudget},
     temporal_adjacency::{
         AdjacencyCollectionConfig, EdgeEvent, EdgeEventKind, TemporalAdjacencyStore,
         DEFAULT_MAX_EDGES,
@@ -312,46 +314,22 @@ async fn l7_check(
 
     let kv_snap = adapter.kv_store.snapshot(adapter.config.scope.clone());
     let adj_snap = adapter.adjacency.snapshot();
+    let evidence = CompositeSnapshot::new(&adapter.config.scope, &kv_snap, Some(&adj_snap));
 
-    let mut saw_deny = false;
-    let mut saw_allow = false;
-    let mut saw_indeterminate = false;
-    let mut earliest_deadline: Option<i64> = None;
-
-    for policy in &adapter.policies {
-        let res = policy.evaluate_with_adjacency(
-            &input,
-            &kv_snap,
-            Some((&adapter.config.scope, &adj_snap)),
-            now,
-            EvalBudget::default(),
-        );
-        if let Some(d) = res.evidence_deadline {
-            earliest_deadline = Some(earliest_deadline.map_or(d, |prior| prior.min(d)));
-        }
-        match res.outcome {
-            PolicyOutcome::Deny => {
-                saw_deny = true;
-                break;
-            },
-            PolicyOutcome::Indeterminate(_) => saw_indeterminate = true,
-            PolicyOutcome::Allow => saw_allow = true,
-            PolicyOutcome::NotApplicable => {},
-        }
-    }
+    let report = evaluate_compiled_policies(
+        &adapter.policies,
+        &input,
+        &evidence,
+        now,
+        EvalBudget::default(),
+    );
+    let earliest_deadline = report.evidence_deadline;
 
     let edge_recorded = adapter.record_edge(&caller, &target, now);
 
     let completion_now = unix_now();
-    let decision = if saw_deny {
-        "deny"
-    } else if saw_indeterminate || earliest_deadline.is_some_and(|d| d <= completion_now) {
-        "indeterminate"
-    } else if saw_allow {
-        "allow"
-    } else {
-        "deny"
-    };
+    let (_, final_status) = finalize_decision(report.status, earliest_deadline, completion_now);
+    let decision = final_status.as_str();
 
     let mode = if adapter.config.enforce { "enforce" } else { "shadow" };
     if let Ok(mut sink) = adapter.sink.lock() {

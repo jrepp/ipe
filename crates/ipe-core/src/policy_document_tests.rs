@@ -164,6 +164,7 @@ fn same_upstream_revision_can_be_reobserved_without_changing_old_revision() {
     assert_eq!(catalog.revision(&scope(), "pr-landing", 1).unwrap().document, original);
 }
 
+#[cfg(feature = "approvals")]
 #[test]
 fn persistence_and_concurrent_compare_and_swap() {
     let suite = suite();
