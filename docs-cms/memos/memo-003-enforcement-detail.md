@@ -19,7 +19,7 @@ The JWT adapter and endpoint binding are proposed connections. This memo does no
 
 # Source review
 
-The repository uses RAR for **Resource–Action–Request**. See the [RAR source](../../crates/ipe-core/src/rar.rs).
+The repository historically used RAR for **Resource–Action–Request** (since retired in favor of the v2 [engine source](../../crates/ipe-core/src/engine.rs)).
 This page does not use OAuth Rich Authorization Requests as its wire protocol.
 The current [runtime guide](../../docs/RUNTIME_DATA.md) describes caller-attested JSON input and scoped bearer credentials, not JWT authentication.
 
