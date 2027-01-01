@@ -14,7 +14,7 @@ clap = { workspace = true }
 cookie = "0.18"
 httpdate = "1"
 jsonptr = { workspace = true }
-parse_link_header = "0.4"
+parse_link_header = "0.5"
 secrecy = "0.10.3"
 tempfile = "3"
 axum.workspace = true
